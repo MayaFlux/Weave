@@ -83,7 +83,9 @@ pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
     };
     let mut files = Vec::new();
     for (relative, replacement, executable) in project_template_files(&name, options) {
-        if relative == Path::new("community.cmake") {
+        // Preserve user-owned files instead of replacing them with starter content.
+        if relative == Path::new("community.cmake") || relative == Path::new("src/user_project.hpp")
+        {
             continue;
         }
         let path = project.join(&relative);
@@ -237,6 +239,42 @@ pub fn apply(preview: &RefreshPreview, selected: &[PathBuf]) -> Result<RefreshRe
 mod tests {
     use super::*;
     use crate::operations::project::create_project;
+
+    #[test]
+    fn refresh_preserves_modified_and_missing_user_project_headers() {
+        let root =
+            std::env::temp_dir().join(format!("weave-refresh-{}", crate::filesystem::unique_id()));
+        fs::create_dir(&root).unwrap();
+        let project = create_project("RefreshDemo", &root, ProjectOptions::default())
+            .unwrap()
+            .path;
+        let header = project.join("src/user_project.hpp");
+
+        for contents in [Some(b"custom user code".as_slice()), None] {
+            match contents {
+                Some(contents) => fs::write(&header, contents).unwrap(),
+                None => fs::remove_file(&header).unwrap(),
+            }
+            fs::remove_file(project.join("CMakePresets.json")).unwrap();
+            let before = preview(&project).unwrap();
+            assert!(
+                before
+                    .files
+                    .iter()
+                    .all(|file| file.relative != Path::new("src/user_project.hpp"))
+            );
+            let selected: Vec<PathBuf> = before
+                .files
+                .iter()
+                .map(|file| file.relative.clone())
+                .collect();
+            let result = apply(&before, &selected).unwrap();
+            assert_eq!(result.replaced, 1);
+            assert!(project.join("CMakePresets.json").is_file());
+            assert_eq!(fs::read(&header).ok().as_deref(), contents);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn preview_shows_only_missing_and_changed_files_and_apply_respects_selection() {

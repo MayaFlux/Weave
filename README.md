@@ -89,7 +89,7 @@ If **Stop and collect** is unavailable for an older project, refresh its run/rep
 
 ### Refresh project files
 
-Choose **Refresh Project Files** to compare the project with the templates in your current Weave download. Review the list before applying: all listed files start selected. **Uncheck files containing your own code or settings, including `src/user_project.hpp` and `src/main.cpp`, if you want to keep them.** To update only diagnostics, leave just the validation and run/report scripts and their Windows launchers selected.
+Choose **Refresh Project Files** to compare the project with the templates in your current Weave download. Review the list before applying: all listed files start selected. **Uncheck files containing your own code or settings, including `src/main.cpp`, if you want to keep them.** `src/user_project.hpp` is excluded from refresh, even when missing. To update only diagnostics, leave just the validation and run/report scripts and their Windows launchers selected.
 
 Selected existing files are backed up under `.weave-refresh-backups/` before replacement. Community module registrations and shader sources are preserved. From the CLI, use `Weave manage <project-dir> --refresh` to preview, or `--refresh-apply` to apply; repeat `--refresh-skip <relative-path>` for each file you want to keep.
 
