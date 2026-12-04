@@ -156,9 +156,15 @@ fn run_install(arguments: &[String]) -> Result<String, String> {
         })
         .map_err(|error| error.to_string());
     }
+    #[cfg(target_os = "linux")]
+    let password = read_linux_install_password(channel, replace_conflict)?;
+    #[cfg(not(target_os = "linux"))]
+    let password: Option<String> = None;
     let message =
-        install::install_mayaflux(channel, replace_conflict, None, |line| println!("{line}"))
-            .map_err(|error| error.to_string())?;
+        install::install_mayaflux(channel, replace_conflict, password.as_deref(), |line| {
+            println!("{line}")
+        })
+        .map_err(|error| error.to_string())?;
     if install_cli_access {
         match crate::operations::cli_access::install() {
             Ok(line) => println!("{line}"),
@@ -168,6 +174,71 @@ fn run_install(arguments: &[String]) -> Result<String, String> {
         }
     }
     Ok(message)
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_install_password(
+    channel: &str,
+    replace_conflict: bool,
+) -> Result<Option<String>, String> {
+    use std::io::{BufRead, IsTerminal, Write};
+    use std::os::fd::AsRawFd;
+
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        return Ok(None);
+    }
+    let conflict = install::check_mayaflux_conflict(channel).map_err(|error| error.to_string())?;
+    if let Some(installed_formula) = conflict
+        && !replace_conflict
+    {
+        return Err(install::InstallError::Conflict { installed_formula }.to_string());
+    }
+
+    struct RestoreEcho {
+        fd: i32,
+        original: libc::termios,
+    }
+    impl Drop for RestoreEcho {
+        fn drop(&mut self) {
+            unsafe { libc::tcsetattr(self.fd, libc::TCSANOW, &self.original) };
+        }
+    }
+
+    let fd = stdin.as_raw_fd();
+    let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
+    if unsafe { libc::tcgetattr(fd, &mut original) } != 0 {
+        return Err(format!(
+            "Could not read terminal settings for installation password: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let mut hidden = original;
+    hidden.c_lflag &= !libc::ECHO;
+    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &hidden) } != 0 {
+        return Err(format!(
+            "Could not hide installation password input: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let restore = RestoreEcho { fd, original };
+    eprint!("Password for MayaFlux installation: ");
+    std::io::stderr()
+        .flush()
+        .map_err(|error| error.to_string())?;
+    let mut password = String::new();
+    let result = stdin.lock().read_line(&mut password);
+    drop(restore);
+    eprintln!();
+    let count = result.map_err(|error| format!("Could not read installation password: {error}"))?;
+    if count == 0 {
+        return Err("Installation password input ended before a password was entered.".into());
+    }
+    password.truncate(password.trim_end_matches(['\r', '\n']).len());
+    if password.is_empty() {
+        return Err("Installation password cannot be empty.".into());
+    }
+    Ok(Some(password))
 }
 
 fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {

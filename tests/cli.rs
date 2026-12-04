@@ -749,6 +749,118 @@ fn cli_fedora_requires_conflict_approval_then_removes_and_installs() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn cli_arch_install_reads_terminal_password_without_echoing_it() {
+    use std::io::{Read, Write};
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let answer = temporary.0.join("answer");
+    let state = temporary.0.join("installed");
+    write_fake_tool(&bin, "sudo", "#!/bin/sh\nexit 0\n");
+    write_fake_tool(
+        &bin,
+        "pacman",
+        "#!/bin/sh\n[ \"$1\" = -Qq ] || exit 1\nread -r installed < \"$WEAVE_TEST_STATE\" || exit 1\n[ \"$2\" = \"$installed\" ] && printf '%s\\n' \"$2\"\n",
+    );
+    write_fake_tool(&bin, "git", "#!/bin/sh\nexit 0\n");
+    write_fake_tool(
+        &bin,
+        "makepkg",
+        "#!/bin/sh\nprintf '%s' \"$SUDO_PROMPT\"; read -r password; printf '%s' \"$password\" > \"$WEAVE_TEST_ANSWER\"; [ \"$password\" = secret ] || exit 1\nprintf 'mayaflux-dev-bin\\n' > \"$WEAVE_TEST_STATE\"\n",
+    );
+
+    let mut master_fd = -1;
+    let mut slave_fd = -1;
+    assert_eq!(
+        unsafe {
+            libc::openpty(
+                &mut master_fd,
+                &mut slave_fd,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        },
+        0
+    );
+    let mut master = unsafe { fs::File::from_raw_fd(master_fd) };
+    let slave = unsafe { fs::File::from_raw_fd(slave_fd) };
+    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "development", "--no-cli"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_ANSWER", &answer)
+        .env("WEAVE_TEST_STATE", &state)
+        .stdin(Stdio::from(slave.try_clone().unwrap()))
+        .stdout(Stdio::from(slave.try_clone().unwrap()))
+        .stderr(Stdio::from(slave.try_clone().unwrap()))
+        .spawn()
+        .unwrap();
+    drop(slave);
+    let mut output = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut sent = false;
+    let status = loop {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "Timed out waiting for CLI password prompt: {}",
+                String::from_utf8_lossy(&output)
+            );
+        }
+        let mut poll_fd = libc::pollfd {
+            fd: master.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        if unsafe { libc::poll(&mut poll_fd, 1, 100) } > 0 {
+            let mut bytes = [0; 4096];
+            if let Ok(count) = master.read(&mut bytes) {
+                output.extend_from_slice(&bytes[..count]);
+            }
+        }
+        if !sent && String::from_utf8_lossy(&output).contains("Password for MayaFlux installation:")
+        {
+            master.write_all(b"secret\n").unwrap();
+            sent = true;
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+    };
+    loop {
+        let mut poll_fd = libc::pollfd {
+            fd: master.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        if unsafe { libc::poll(&mut poll_fd, 1, 0) } <= 0 {
+            break;
+        }
+        let mut bytes = [0; 4096];
+        match master.read(&mut bytes) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => output.extend_from_slice(&bytes[..count]),
+        }
+    }
+    assert!(status.success(), "{}", String::from_utf8_lossy(&output));
+    assert!(sent, "{}", String::from_utf8_lossy(&output));
+    assert_eq!(fs::read_to_string(answer).unwrap(), "secret");
+    assert!(!String::from_utf8_lossy(&output).contains("secret"));
+    let mut terminal = unsafe { std::mem::zeroed::<libc::termios>() };
+    assert_eq!(
+        unsafe { libc::tcgetattr(master.as_raw_fd(), &mut terminal) },
+        0
+    );
+    assert_ne!(terminal.c_lflag & libc::ECHO, 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn cli_arch_uses_fresh_checkout_and_cleans_it_after_install() {
     let temporary = TestDirectory::new();
     let bin = temporary.0.join("bin");

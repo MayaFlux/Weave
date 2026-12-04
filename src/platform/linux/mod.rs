@@ -425,7 +425,7 @@ fn run_linux_command(
         command,
         password,
         log,
-        Duration::from_secs(300),
+        Duration::from_secs(1800),
         Duration::from_secs(1800),
     )
 }
@@ -549,7 +549,7 @@ fn run_piped_command_with_limits(
                 let _ = child.wait();
                 return Err(if downloading {
                     format!(
-                        "No download progress for 5 minutes while running {label}; retry the installation when the connection is available."
+                        "No download progress for 30 minutes while running {label}; retry the installation when the connection is available."
                     )
                 } else {
                     format!(
@@ -757,7 +757,7 @@ fn run_linux_command_with_limits(
             let _ = child.wait();
             return Err(if downloading {
                 format!(
-                    "No download progress for 5 minutes while running {label}; retry the installation when the connection is available."
+                    "No download progress for 30 minutes while running {label}; retry the installation when the connection is available."
                 )
             } else {
                 format!(
@@ -1411,6 +1411,23 @@ mod install_tests {
             )
             .unwrap();
         }
+    }
+
+    #[test]
+    fn password_still_answers_after_download_exceeds_command_window() {
+        let command = vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "i=1; while [ $i -le 8 ]; do printf '[#2089b0 %s.0MiB/84.0MiB CN:4 DL:1MiB]\\r' \"$i\"; i=$((i+1)); sleep 0.08; done; printf '\\n%s' \"$SUDO_PROMPT\"; read -r answer; [ \"$answer\" = secret ]".to_owned(),
+        ];
+        run_linux_command_with_limits(
+            &command,
+            Some("secret"),
+            &|_| {},
+            Duration::from_millis(250),
+            Duration::from_millis(250),
+        )
+        .unwrap();
     }
 
     #[test]
