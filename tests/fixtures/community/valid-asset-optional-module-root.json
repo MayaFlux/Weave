@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "vector_module",
+  "min_version": "0.5.0",
+  "assets": [
+    {
+      "id": "terrain_textures",
+      "description": "Terrain texture collection.",
+      "optional": true,
+      "root": "module",
+      "platforms": ["linux", "macos"],
+      "source": {
+        "kind": "git",
+        "repo": "https://example.org/terrain.git",
+        "ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "files": [
+        { "from": "textures/data.bin", "to": "textures/data.bin" },
+        { "from": "LICENSE", "to": "textures/LICENSE" }
+      ],
+      "license": { "spdx": "MIT", "notice": "textures/LICENSE" }
+    }
+  ]
+}

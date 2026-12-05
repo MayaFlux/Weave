@@ -1,0 +1,1468 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[test]
+fn standalone_binary_exposes_its_license_and_package_metadata() {
+    let temporary = TestDirectory::new();
+    let license = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("--license")
+        .current_dir(&temporary.0)
+        .output()
+        .unwrap();
+    assert!(license.status.success());
+    assert_eq!(license.stdout, include_bytes!("../LICENSE.txt"));
+    let info = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("--package-info")
+        .current_dir(&temporary.0)
+        .output()
+        .unwrap();
+    assert!(info.status.success());
+    let metadata: serde_json::Value = serde_json::from_slice(&info.stdout).unwrap();
+    assert_eq!(metadata["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(metadata["resources"], "embedded");
+    #[cfg(target_os = "windows")]
+    {
+        assert_eq!(metadata["architecture"], "x64");
+        assert_eq!(metadata["minimumWindows"], "10.0.19045");
+        assert_eq!(
+            metadata["runtime"],
+            if cfg!(target_feature = "crt-static") {
+                "static-msvc"
+            } else {
+                "dynamic-msvc"
+            }
+        );
+    }
+}
+
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+        loop {
+            let sequence = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir()
+                .join(format!("weave-cli-test-{}-{sequence}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!(
+                    "Could not create test directory {}: {error}",
+                    path.display()
+                ),
+            }
+        }
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn create_manage_project(root: &Path) -> PathBuf {
+    let project = root.join("Project with spaces");
+    fs::create_dir_all(project.join("cmake")).unwrap();
+    fs::create_dir_all(project.join("data/shaders")).unwrap();
+    fs::write(project.join("CMakeLists.txt"), "project(ManageFixture)\n").unwrap();
+    let cmake = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/resources/templates/project/cmake/mayaflux.cmake"
+    ))
+    .replace("@LILA_LINK_BLOCK@", "")
+    .replace("@LILA_DEBUGGER_PATH@", "")
+    .replace("@LILA_DLL_COPY@", "");
+    fs::write(project.join("cmake/mayaflux.cmake"), cmake).unwrap();
+    project
+}
+
+#[test]
+fn cli_fetch_assets_uses_installed_manifest_for_new_and_manage() {
+    let temporary = TestDirectory::new();
+    let installed = temporary.0.join("MayaFlux prefix");
+    let manifest = installed.join("share/MayaFlux/assets/assets.json");
+    fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    fs::write(&manifest, r#"{"schema_version":1,"assets":[]}"#).unwrap();
+    let created = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "new",
+            "AssetDemo",
+            temporary.0.to_str().unwrap(),
+            "--fetch-assets",
+        ])
+        .env("MAYAFLUX_ROOT", &installed)
+        .output()
+        .unwrap();
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let managed = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "manage",
+            temporary.0.join("AssetDemo").to_str().unwrap(),
+            "--fetch-assets",
+        ])
+        .env("MAYAFLUX_ROOT", &installed)
+        .output()
+        .unwrap();
+    assert!(
+        managed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&managed.stderr)
+    );
+}
+
+#[test]
+fn cli_fetch_project_assets_reads_selected_manifest_and_keeps_conflicts() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let target = project.join("data/models/LICENSE");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, "custom").unwrap();
+    let manifest = temporary.0.join("my assets.json");
+    fs::write(
+        &manifest,
+        r#"{"schema_version":1,"assets":[{"id":"license","description":"Test notice","source":{"kind":"url","url":"https://example.org/LICENSE"},"files":[{"to":"models/LICENSE","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size_bytes":5}],"license":{"spdx":"MIT","notice":"models/LICENSE"}}]}"#,
+    )
+    .unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "manage",
+            project.to_str().unwrap(),
+            "--fetch-project-assets",
+            manifest.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stdout).contains("differs"));
+    assert_eq!(fs::read(target).unwrap(), b"custom");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_fetch_project_assets_downloads_missing_verified_file() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let manifest = temporary.0.join("project-assets.json");
+    fs::write(
+        &manifest,
+        r#"{"schema_version":1,"assets":[{"id":"license","description":"Test notice","source":{"kind":"url","url":"https://example.org/LICENSE"},"files":[{"to":"models/LICENSE","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size_bytes":5}],"license":{"spdx":"MIT","notice":"models/LICENSE"}}]}"#,
+    )
+    .unwrap();
+    let bin = temporary.0.join("fake-bin");
+    fs::create_dir(&bin).unwrap();
+    write_fake_tool(
+        &bin,
+        "curl",
+        "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then\n    shift\n    printf hello > \"$1\"\n    exit 0\n  fi\n  shift\ndone\nexit 2\n",
+    );
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "manage",
+            project.to_str().unwrap(),
+            "--fetch-project-assets",
+            manifest.to_str().unwrap(),
+        ])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read(project.join("data/models/LICENSE")).unwrap(),
+        b"hello"
+    );
+}
+
+#[test]
+fn failed_creation_asset_fetch_keeps_project_for_manage_retry() {
+    let temporary = TestDirectory::new();
+    let installed = temporary.0.join("Missing MayaFlux assets");
+    fs::create_dir(&installed).unwrap();
+    let first = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "new",
+            "RetryDemo",
+            temporary.0.to_str().unwrap(),
+            "--fetch-assets",
+        ])
+        .env("MAYAFLUX_ROOT", &installed)
+        .output()
+        .unwrap();
+    assert!(!first.status.success());
+    let project = temporary.0.join("RetryDemo");
+    assert!(project.join("CMakeLists.txt").is_file());
+    assert!(String::from_utf8_lossy(&first.stderr).contains("Retry in Manage Project"));
+    let manifest = installed.join("share/MayaFlux/assets/assets.json");
+    fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    fs::write(&manifest, r#"{"schema_version":1,"assets":[]}"#).unwrap();
+    let second = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", project.to_str().unwrap(), "--fetch-assets"])
+        .env("MAYAFLUX_ROOT", &installed)
+        .output()
+        .unwrap();
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_manage_fetch_repairs_differing_mayaflux_asset() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let target = project.join("data/models/LICENSE");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, "custom").unwrap();
+
+    let installed = temporary.0.join("MayaFlux prefix");
+    let manifest = installed.join("share/MayaFlux/assets/assets.json");
+    fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    fs::write(
+        &manifest,
+        r#"{"schema_version":1,"assets":[{"id":"license","description":"Test notice","source":{"kind":"url","url":"https://example.org/LICENSE"},"files":[{"to":"models/LICENSE","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size_bytes":5}],"license":{"spdx":"MIT","notice":"models/LICENSE"}}]}"#,
+    )
+    .unwrap();
+    let bin = temporary.0.join("fake-bin");
+    fs::create_dir(&bin).unwrap();
+    write_fake_tool(
+        &bin,
+        "curl",
+        "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then\n    shift\n    printf hello > \"$1\"\n    exit 0\n  fi\n  shift\ndone\nexit 2\n",
+    );
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", project.to_str().unwrap(), "--fetch-assets"])
+        .env("MAYAFLUX_ROOT", &installed)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(fs::read(target).unwrap(), b"hello");
+}
+
+#[cfg(target_os = "linux")]
+fn write_fake_tool(bin: &Path, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = bin.join(name);
+    fs::write(&path, script).unwrap();
+    let mut permissions = fs::metadata(&path).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+#[test]
+fn cli_creates_a_project_with_requested_options_and_platform_scripts() {
+    let temporary = TestDirectory::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "new",
+            "CliDemo",
+            temporary.0.to_str().unwrap(),
+            "--with-lila",
+            "--no-vscode",
+        ])
+        .output()
+        .unwrap();
+
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let project = temporary.0.join("CliDemo");
+    assert!(project.join("src/main.cpp").is_file());
+    assert!(project.join("cmake/mayaflux.cmake").is_file());
+    if Command::new("git")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        let git_root = Command::new("git")
+            .args([
+                "-C",
+                project.to_str().unwrap(),
+                "rev-parse",
+                "--show-toplevel",
+            ])
+            .output()
+            .unwrap();
+        assert!(git_root.status.success());
+        let staged = Command::new("git")
+            .args([
+                "-C",
+                project.to_str().unwrap(),
+                "diff",
+                "--cached",
+                "--name-only",
+            ])
+            .output()
+            .unwrap();
+        assert!(staged.status.success());
+        assert!(!String::from_utf8_lossy(&staged.stdout).trim().is_empty());
+    }
+    assert!(!project.join(".vscode").exists());
+    assert!(
+        fs::read_to_string(project.join("cmake/mayaflux.cmake"))
+            .unwrap()
+            .contains("MayaFlux::MayaFluxHost")
+    );
+
+    #[cfg(target_os = "windows")]
+    for script in [
+        "validate.ps1",
+        "run-report.ps1",
+        "validate.bat",
+        "run-report.bat",
+    ] {
+        assert!(project.join(script).is_file());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    for script in ["validate.sh", "run-report.sh"] {
+        assert!(project.join(script).is_file());
+    }
+}
+
+#[test]
+fn cli_rejects_unsafe_project_names_without_writing_files() {
+    let temporary = TestDirectory::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["new", "../escape", temporary.0.to_str().unwrap()])
+        .output()
+        .unwrap();
+
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Project name"));
+    assert_eq!(fs::read_dir(&temporary.0).unwrap().count(), 0);
+}
+
+#[test]
+fn cli_does_not_overwrite_an_existing_project() {
+    let temporary = TestDirectory::new();
+    let project = temporary.0.join("CliDemo");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("keep.txt"), "preserve").unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["new", "CliDemo", temporary.0.to_str().unwrap()])
+        .output()
+        .unwrap();
+
+    assert!(!result.status.success());
+    assert_eq!(
+        fs::read_to_string(project.join("keep.txt")).unwrap(),
+        "preserve"
+    );
+}
+
+#[test]
+fn cli_help_exposes_project_and_install_operations() {
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let help = String::from_utf8_lossy(&result.stdout);
+    assert!(help.contains("Weave new"));
+    assert!(help.contains("Weave manage"));
+    assert!(!help.contains("weave update"));
+    assert!(help.contains("--with-lila             Add Lila live-coding integration"));
+    assert!(help.contains("--replace-shader-conflicts"));
+    assert!(help.contains("Weave community"));
+    assert!(help.contains("Weave install <stable|development>"));
+    assert!(!help.contains("  weave "));
+}
+
+#[test]
+fn manage_refresh_lists_differences_and_skips_selected_file() {
+    let temporary = TestDirectory::new();
+    let binary = env!("CARGO_BIN_EXE_weave");
+    let created = Command::new(binary)
+        .args(["new", "RefreshDemo"])
+        .arg(&temporary.0)
+        .output()
+        .unwrap();
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let project = temporary.0.join("RefreshDemo");
+    fs::write(project.join("src/main.cpp"), "custom main").unwrap();
+    fs::remove_file(project.join("CMakePresets.json")).unwrap();
+    let preview = Command::new(binary)
+        .arg("manage")
+        .arg(&project)
+        .arg("--refresh")
+        .output()
+        .unwrap();
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let listing = String::from_utf8_lossy(&preview.stdout);
+    assert!(listing.contains("Changed: src/main.cpp"));
+    assert!(listing.contains("Missing: CMakePresets.json"));
+    assert!(!listing.contains("community.cmake"));
+    let applied = Command::new(binary)
+        .arg("manage")
+        .arg(&project)
+        .args(["--refresh-apply", "--refresh-skip", "src/main.cpp"])
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert!(project.join("CMakePresets.json").is_file());
+    assert_eq!(
+        fs::read(project.join("src/main.cpp")).unwrap(),
+        b"custom main"
+    );
+}
+
+#[test]
+fn cli_rejects_invalid_install_channel_without_starting_an_install() {
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "nightly"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    #[cfg(target_os = "macos")]
+    assert!(error.contains("Unsupported MayaFlux install channel: nightly"));
+    #[cfg(target_os = "linux")]
+    assert!(error.contains("Unsupported MayaFlux install channel: nightly"));
+    #[cfg(target_os = "windows")]
+    assert!(error.contains("Unsupported MayaFlux install channel: nightly"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_setup_leaves_shell_file_alone_when_local_bin_is_on_path() {
+    let temporary = TestDirectory::new();
+    let local_bin = temporary.0.join(".local/bin");
+    fs::create_dir_all(&local_bin).unwrap();
+
+    let bashrc = temporary.0.join(".bashrc");
+    let original = "export USER_VALUE=yes\n";
+    fs::write(&bashrc, original).unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("install-cli")
+        .env_remove("APPIMAGE")
+        .env("HOME", &temporary.0)
+        .env("SHELL", "/bin/bash")
+        .env(
+            "PATH",
+            std::env::join_paths([&local_bin, Path::new("/usr/bin")]).unwrap(),
+        )
+        .output()
+        .unwrap();
+
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(local_bin.join("Weave").is_file());
+    assert_eq!(fs::read_to_string(&bashrc).unwrap(), original);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn source_build_can_install_cli_without_reinstalling_mayaflux() {
+    let temporary = TestDirectory::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("install-cli")
+        .env_remove("APPIMAGE")
+        .env("HOME", &temporary.0)
+        .env("SHELL", "/bin/bash")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let installed = temporary.0.join(".local/bin/Weave");
+    assert_eq!(
+        fs::read(&installed).unwrap(),
+        fs::read(env!("CARGO_BIN_EXE_weave")).unwrap()
+    );
+    assert!(
+        Command::new(installed)
+            .arg("--help")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn source_build_writes_zsh_path_to_resolved_zdotdir() {
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    let zdotdir = temporary.0.join("zsh-config");
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(&zdotdir).unwrap();
+    write_fake_tool(&bin, "zsh", "#!/bin/sh\nprintf '%s' \"$ZDOTDIR\"\n");
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("install-cli")
+        .env_remove("APPIMAGE")
+        .env("HOME", &temporary.0)
+        .env("SHELL", bin.join("zsh"))
+        .env("ZDOTDIR", &zdotdir)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        fs::read_to_string(zdotdir.join(".zshenv"))
+            .unwrap()
+            .contains("$HOME/.local/bin")
+    );
+    assert!(!temporary.0.join(".zshenv").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let log = temporary.0.join("commands.log");
+    let state = temporary.0.join("installed");
+    let appimage = temporary.0.join("Weave.AppImage");
+    fs::write(&appimage, b"release one").unwrap();
+    fs::create_dir_all(temporary.0.join(".local/bin")).unwrap();
+    let texlive_cli = temporary.0.join(".local/bin/weave");
+    fs::write(&texlive_cli, b"TeX Live weave").unwrap();
+    for (name, script) in [
+        ("sudo", "#!/bin/sh\nexec \"$@\"\n"),
+        (
+            "apt-get",
+            "#!/bin/sh\nprintf '%s\\n' \"apt-get $*\" >> \"$WEAVE_TEST_LOG\"\nif [ \"$1\" = install ]; then printf installed > \"$WEAVE_TEST_STATE\"; fi\n",
+        ),
+        (
+            "add-apt-repository",
+            "#!/bin/sh\nprintf '%s\\n' \"add-apt-repository $*\" >> \"$WEAVE_TEST_LOG\"\n",
+        ),
+        (
+            "dpkg-query",
+            "#!/bin/sh\nif [ \"$3\" = mayaflux ] && [ -f \"$WEAVE_TEST_STATE\" ]; then printf 'install ok installed'; else exit 1; fi\n",
+        ),
+    ] {
+        let path = bin.join(name);
+        fs::write(&path, script).unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(path, permissions).unwrap();
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "stable"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_LOG", &log)
+        .env("WEAVE_TEST_STATE", &state)
+        .env("APPIMAGE", &appimage)
+        .env("HOME", &temporary.0)
+        .env("SHELL", "/bin/bash")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stdout).contains("mayaflux installed and verified"));
+    let installed_cli = temporary.0.join(".local/bin/Weave");
+    assert_eq!(fs::read(&installed_cli).unwrap(), b"release one");
+    assert_eq!(fs::read(&texlive_cli).unwrap(), b"TeX Live weave");
+    assert!(
+        fs::read_to_string(temporary.0.join(".bashrc"))
+            .unwrap()
+            .contains("$HOME/.local/bin")
+    );
+    fs::write(&appimage, b"release two").unwrap();
+    let skipped = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "stable", "--no-cli"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_LOG", &log)
+        .env("WEAVE_TEST_STATE", &state)
+        .env("APPIMAGE", &appimage)
+        .env("HOME", &temporary.0)
+        .env("SHELL", "/bin/bash")
+        .output()
+        .unwrap();
+    assert!(
+        skipped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&skipped.stderr)
+    );
+    assert_eq!(fs::read(&installed_cli).unwrap(), b"release one");
+    let replaced = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "stable"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_LOG", &log)
+        .env("WEAVE_TEST_STATE", &state)
+        .env("APPIMAGE", &appimage)
+        .env("HOME", &temporary.0)
+        .env("SHELL", "/bin/bash")
+        .output()
+        .unwrap();
+    assert!(
+        replaced.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replaced.stderr)
+    );
+    assert_eq!(fs::read(&installed_cli).unwrap(), b"release two");
+    assert_eq!(fs::read(&texlive_cli).unwrap(), b"TeX Live weave");
+    assert_eq!(
+        fs::read_to_string(temporary.0.join(".bashrc"))
+            .unwrap()
+            .matches("# Weave CLI")
+            .count(),
+        1
+    );
+    let source_build = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "stable"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_LOG", &log)
+        .env("WEAVE_TEST_STATE", &state)
+        .env_remove("APPIMAGE")
+        .env("HOME", &temporary.0)
+        .env("SHELL", "/bin/bash")
+        .output()
+        .unwrap();
+    assert!(
+        source_build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&source_build.stderr)
+    );
+    assert!(String::from_utf8_lossy(&source_build.stdout).contains("Weave CLI installed at"));
+    assert_eq!(
+        fs::read(&installed_cli).unwrap(),
+        fs::read(env!("CARGO_BIN_EXE_weave")).unwrap()
+    );
+    assert!(
+        Command::new(&installed_cli)
+            .arg("--help")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(
+        fs::read_to_string(log).unwrap(),
+        "add-apt-repository -y ppa:mayaflux/mayaflux\napt-get update\napt-get install -y mayaflux\n".repeat(4)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_fedora_requires_conflict_approval_then_removes_and_installs() {
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let log = temporary.0.join("commands.log");
+    let state = temporary.0.join("installed");
+    fs::write(&state, "mayaflux-dev").unwrap();
+    write_fake_tool(&bin, "sudo", "#!/bin/sh\nexec \"$@\"\n");
+    write_fake_tool(
+        &bin,
+        "rpm",
+        "#!/bin/sh\nread -r installed < \"$WEAVE_TEST_STATE\"\n[ \"$1\" = -q ] && [ \"$2\" = \"$installed\" ]\n",
+    );
+    write_fake_tool(
+        &bin,
+        "dnf",
+        "#!/bin/sh\nprintf 'dnf %s\\n' \"$*\" >> \"$WEAVE_TEST_LOG\"\nif [ \"$1\" = \"$WEAVE_FAIL\" ]; then exit 9; fi\nif [ \"$1\" = remove ]; then : > \"$WEAVE_TEST_STATE\"; fi\nif [ \"$1\" = install ]; then printf '%s' \"$3\" > \"$WEAVE_TEST_STATE\"; fi\n",
+    );
+    let run = |replace: bool, fail_step: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_weave"));
+        command
+            .args(["install", "stable", "--no-cli"])
+            .env("PATH", &bin)
+            .env("WEAVE_TEST_LOG", &log)
+            .env("WEAVE_TEST_STATE", &state)
+            .env("WEAVE_FAIL", fail_step);
+        if replace {
+            command.arg("--replace-conflict");
+        }
+        command.output().unwrap()
+    };
+    let refused = run(false, "");
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("mayaflux-dev"));
+    assert_eq!(fs::read_to_string(&state).unwrap(), "mayaflux-dev");
+    assert!(!log.exists());
+
+    let failed = run(true, "copr");
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("restore"));
+    assert_eq!(fs::read_to_string(&state).unwrap(), "");
+
+    let approved = run(true, "");
+    assert!(
+        approved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&approved.stderr)
+    );
+    assert_eq!(fs::read_to_string(&state).unwrap(), "mayaflux");
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        "dnf remove -y mayaflux-dev\ndnf copr enable -y ranjithshegde/spirv-cross\ndnf copr enable -y ranjithshegde/spirv-cross\ndnf copr enable -y ranjithshegde/asio-standalone\ndnf copr enable -y ranjithshegde/mayaflux\ndnf install -y mayaflux\n"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_arch_install_reads_terminal_password_without_echoing_it() {
+    use std::io::{Read, Write};
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let answer = temporary.0.join("answer");
+    let state = temporary.0.join("installed");
+    write_fake_tool(&bin, "sudo", "#!/bin/sh\nexit 0\n");
+    write_fake_tool(
+        &bin,
+        "pacman",
+        "#!/bin/sh\n[ \"$1\" = -Qq ] || exit 1\nread -r installed < \"$WEAVE_TEST_STATE\" || exit 1\n[ \"$2\" = \"$installed\" ] && printf '%s\\n' \"$2\"\n",
+    );
+    write_fake_tool(&bin, "git", "#!/bin/sh\nexit 0\n");
+    write_fake_tool(
+        &bin,
+        "makepkg",
+        "#!/bin/sh\nprintf '%s' \"$SUDO_PROMPT\"; read -r password; printf '%s' \"$password\" > \"$WEAVE_TEST_ANSWER\"; [ \"$password\" = secret ] || exit 1\nprintf 'mayaflux-dev-bin\\n' > \"$WEAVE_TEST_STATE\"\n",
+    );
+
+    let mut master_fd = -1;
+    let mut slave_fd = -1;
+    assert_eq!(
+        unsafe {
+            libc::openpty(
+                &mut master_fd,
+                &mut slave_fd,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        },
+        0
+    );
+    let mut master = unsafe { fs::File::from_raw_fd(master_fd) };
+    let slave = unsafe { fs::File::from_raw_fd(slave_fd) };
+    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "development", "--no-cli"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_ANSWER", &answer)
+        .env("WEAVE_TEST_STATE", &state)
+        .stdin(Stdio::from(slave.try_clone().unwrap()))
+        .stdout(Stdio::from(slave.try_clone().unwrap()))
+        .stderr(Stdio::from(slave.try_clone().unwrap()))
+        .spawn()
+        .unwrap();
+    drop(slave);
+    let mut output = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut sent = false;
+    let status = loop {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "Timed out waiting for CLI password prompt: {}",
+                String::from_utf8_lossy(&output)
+            );
+        }
+        let mut poll_fd = libc::pollfd {
+            fd: master.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        if unsafe { libc::poll(&mut poll_fd, 1, 100) } > 0 {
+            let mut bytes = [0; 4096];
+            if let Ok(count) = master.read(&mut bytes) {
+                output.extend_from_slice(&bytes[..count]);
+            }
+        }
+        if !sent && String::from_utf8_lossy(&output).contains("Password for MayaFlux installation:")
+        {
+            master.write_all(b"secret\n").unwrap();
+            sent = true;
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+    };
+    loop {
+        let mut poll_fd = libc::pollfd {
+            fd: master.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        if unsafe { libc::poll(&mut poll_fd, 1, 0) } <= 0 {
+            break;
+        }
+        let mut bytes = [0; 4096];
+        match master.read(&mut bytes) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => output.extend_from_slice(&bytes[..count]),
+        }
+    }
+    assert!(status.success(), "{}", String::from_utf8_lossy(&output));
+    assert!(sent, "{}", String::from_utf8_lossy(&output));
+    assert_eq!(fs::read_to_string(answer).unwrap(), "secret");
+    assert!(!String::from_utf8_lossy(&output).contains("secret"));
+    let mut terminal = unsafe { std::mem::zeroed::<libc::termios>() };
+    assert_eq!(
+        unsafe { libc::tcgetattr(master.as_raw_fd(), &mut terminal) },
+        0
+    );
+    assert_ne!(terminal.c_lflag & libc::ECHO, 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_arch_uses_fresh_checkout_and_cleans_it_after_install() {
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let log = temporary.0.join("commands.log");
+    let state = temporary.0.join("installed");
+    fs::write(&state, "mayaflux-dev-bin").unwrap();
+    write_fake_tool(&bin, "sudo", "#!/bin/sh\nexec \"$@\"\n");
+    write_fake_tool(
+        &bin,
+        "pacman",
+        "#!/bin/sh\nread -r installed < \"$WEAVE_TEST_STATE\"\nif [ \"$1\" = -Qq ]; then [ \"$2\" = \"$installed\" ] && printf '%s\\n' \"$2\"; exit; fi\nprintf 'pacman %s\\n' \"$*\" >> \"$WEAVE_TEST_LOG\"\n: > \"$WEAVE_TEST_STATE\"\n",
+    );
+    write_fake_tool(
+        &bin,
+        "git",
+        "#!/bin/sh\nprintf 'git %s\\n' \"$*\" >> \"$WEAVE_TEST_LOG\"\n[ -d \"$3\" ]\n",
+    );
+    write_fake_tool(
+        &bin,
+        "makepkg",
+        "#!/bin/sh\nprintf 'makepkg %s\\n' \"$*\" >> \"$WEAVE_TEST_LOG\"\n[ -d \"$2\" ] || exit 3\nprintf mayaflux-bin > \"$WEAVE_TEST_STATE\"\n",
+    );
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "stable", "--replace-conflict", "--no-cli"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_LOG", &log)
+        .env("WEAVE_TEST_STATE", &state)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(fs::read_to_string(&state).unwrap(), "mayaflux-bin");
+    let commands = fs::read_to_string(&log).unwrap();
+    let lines: Vec<_> = commands.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], "pacman -R --noconfirm mayaflux-dev-bin");
+    assert!(lines[1].starts_with("git clone https://aur.archlinux.org/mayaflux-bin.git "));
+    let checkout = Path::new(lines[1].split_whitespace().last().unwrap());
+    assert!(lines[2].starts_with(&format!(
+        "makepkg --dir {} -si --noconfirm",
+        checkout.display()
+    )));
+    assert!(!checkout.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_reports_missing_host_tool_before_package_query_or_change() {
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let log = temporary.0.join("commands.log");
+    for name in ["sudo", "apt-get", "dpkg-query"] {
+        write_fake_tool(
+            &bin,
+            name,
+            "#!/bin/sh\nprintf 'called\\n' >> \"$WEAVE_TEST_LOG\"\n",
+        );
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["install", "stable", "--replace-conflict"])
+        .env("PATH", &bin)
+        .env("WEAVE_TEST_LOG", &log)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("add-apt-repository"));
+    assert!(!log.exists());
+}
+
+#[test]
+fn cli_reports_project_manage_validation_errors_without_network_access() {
+    let temporary = TestDirectory::new();
+    let old_command = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("update")
+        .output()
+        .unwrap();
+    assert!(!old_command.status.success());
+    assert!(String::from_utf8_lossy(&old_command.stderr).contains("Unknown command: update"));
+
+    let missing = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("manage")
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Usage: Weave manage"));
+
+    let unsafe_name = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", temporary.0.to_str().unwrap(), "../escape"])
+        .output()
+        .unwrap();
+    assert!(!unsafe_name.status.success());
+    assert!(String::from_utf8_lossy(&unsafe_name.stderr).contains("Invalid module name"));
+    assert_eq!(fs::read_dir(&temporary.0).unwrap().count(), 0);
+
+    let invalid_project = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", temporary.0.to_str().unwrap(), "terrain_field"])
+        .output()
+        .unwrap();
+    assert!(!invalid_project.status.success());
+    assert!(String::from_utf8_lossy(&invalid_project.stderr).contains("Not a MayaFlux project"));
+    assert_eq!(fs::read_dir(&temporary.0).unwrap().count(), 0);
+}
+
+#[test]
+fn cli_manage_validation_uses_the_project_script_and_returns_findings_status() {
+    let temporary = TestDirectory::new();
+    let project = temporary.0.join("Project with spaces");
+    fs::create_dir_all(&project).unwrap();
+    #[cfg(target_os = "windows")]
+    let script = project.join("validate.ps1");
+    #[cfg(not(target_os = "windows"))]
+    let script = project.join("validate.sh");
+
+    #[cfg(target_os = "windows")]
+    fs::write(
+        &script,
+        "Write-Output '[FIX] fixture finding'; Write-Output '1 item(s) need attention.'; exit 1\n",
+    )
+    .unwrap();
+    #[cfg(not(target_os = "windows"))]
+    fs::write(
+        &script,
+        "printf '[FIX] fixture finding\\n1 item(s) need attention.\\n'; exit 1\n",
+    )
+    .unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", project.to_str().unwrap(), "--validate"])
+        .output()
+        .unwrap();
+
+    assert!(!result.status.success());
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(output.contains("[FIX] fixture finding"));
+    assert!(output.contains("Project validation completed with findings"));
+}
+
+#[test]
+fn cli_validation_refreshes_only_legacy_optional_file_checks() {
+    let temporary = TestDirectory::new();
+    let project = temporary.0.join("Legacy Project");
+    fs::create_dir_all(&project).unwrap();
+    #[cfg(target_os = "windows")]
+    let script = project.join("validate.ps1");
+    #[cfg(not(target_os = "windows"))]
+    let script = project.join("validate.sh");
+
+    #[cfg(target_os = "windows")]
+    fs::write(
+        &script,
+        "function Write-ValidationResult { param($Status, $Message, $Detail) Write-Output \"[$Status] $Message\" }\nWrite-ValidationResult 'WARN' 'community.cmake is missing.' 'No modules will be discovered through the standard project module list.'\nWrite-ValidationResult 'OK' 'No mayaflux.json in the project.' 'Engine defaults apply.'\nexit 0\n",
+    )
+    .unwrap();
+    #[cfg(not(target_os = "windows"))]
+    fs::write(
+        &script,
+        "custom user validation\nfor relative in CMakeLists.txt src/user_project.hpp community.cmake .gitignore; do\n  :\ndone\nprintf 'validation complete\\n'\nexit 0\n",
+    )
+    .unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", project.to_str().unwrap(), "--validate"])
+        .output()
+        .unwrap();
+
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = String::from_utf8_lossy(&result.stdout);
+    assert!(output.contains("Updated only the known optional-file checks"));
+    let script = fs::read_to_string(&script).unwrap();
+    #[cfg(target_os = "windows")]
+    assert!(script.contains("function Write-ValidationResult"));
+    #[cfg(not(target_os = "windows"))]
+    assert!(script.contains("custom user validation"));
+    assert!(!script.contains("src/user_project.hpp community.cmake .gitignore"));
+    assert!(!script.contains("'WARN' 'community.cmake is missing.'"));
+}
+
+#[test]
+fn cli_manage_runs_the_report_script_and_prints_report_locations() {
+    let temporary = TestDirectory::new();
+    let project = temporary.0.join("Built Project with spaces");
+    fs::create_dir_all(&project).unwrap();
+    let executable = project.join("build/Custom App");
+    fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    fs::write(&executable, "fixture executable").unwrap();
+    let mayaflux_root = temporary.0.join("MayaFlux Install");
+    fs::create_dir(&mayaflux_root).unwrap();
+    #[cfg(target_os = "windows")]
+    fs::write(
+        project.join("run-report.ps1"),
+        "Write-Output 'Application exit code: 0'; Write-Output \"Console log: $((Get-Location).Path)\\mayaflux_run.txt\"; Write-Output \"Application report: $((Get-Location).Path)\\data\\log\\mayaflux_report.log\"; exit 0\n",
+    )
+    .unwrap();
+    #[cfg(not(target_os = "windows"))]
+    fs::write(
+        project.join("run-report.sh"),
+        "printf 'Application exit code: 0\\nConsole log: %s/mayaflux_run.txt\\nApplication report: %s/data/log/mayaflux_report.log\\n' \"$PWD\" \"$PWD\"; exit 0\n",
+    )
+    .unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "manage",
+            project.to_str().unwrap(),
+            "--run-report",
+            "--configuration",
+            "Release",
+            "--executable",
+            executable.to_str().unwrap(),
+            "--mayaflux-root",
+            mayaflux_root.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = String::from_utf8_lossy(&result.stdout);
+    assert!(output.contains("Application exit code: 0"));
+    assert!(output.contains("Console log:"));
+    assert!(output.contains("Application report:"));
+    assert!(output.contains("mayaflux_run.txt"));
+    assert!(output.contains("mayaflux_report.log"));
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn bundled_windows_run_report_executes_a_fixture_and_preserves_reports() {
+    let temporary = TestDirectory::new();
+    let weave = std::env::var_os("WEAVE_TEST_EXECUTABLE")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_weave").into());
+    let created = Command::new(&weave)
+        .args(["new", "ReportFixture", temporary.0.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let project = temporary.0.join("ReportFixture");
+    let install = temporary.0.join("MayaFlux install with spaces");
+    let configuration = install.join("share/MayaFlux/report/mayaflux.report.json");
+    fs::create_dir_all(configuration.parent().unwrap()).unwrap();
+    fs::write(&configuration, "{}\n").unwrap();
+    let source = temporary.0.join("report_fixture.rs");
+    fs::write(
+        &source,
+        r#"
+fn main() {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    assert_eq!(arguments.len(), 2);
+    assert_eq!(arguments[0], "--config");
+    assert!(std::path::Path::new(&arguments[1]).is_file());
+    std::fs::create_dir_all("data/log").unwrap();
+    std::fs::write("data/log/mayaflux_report.log", "fixture application report").unwrap();
+    println!("fixture stdout");
+    eprintln!("fixture stderr");
+    let code = std::fs::read_to_string("fixture-exit-code").unwrap();
+    std::process::exit(code.parse().unwrap());
+}
+"#,
+    )
+    .unwrap();
+    let executable = project.join("custom build/Fixture App.exe");
+    fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    let compiled = Command::new("rustc")
+        .arg(&source)
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    fs::create_dir_all(project.join("data/log")).unwrap();
+    fs::write(project.join("mayaflux_run.txt"), "previous console log").unwrap();
+    fs::write(
+        project.join("data/log/mayaflux_report.log"),
+        "previous application report",
+    )
+    .unwrap();
+    for code in [0, 7] {
+        fs::write(project.join("fixture-exit-code"), code.to_string()).unwrap();
+        let result = Command::new(&weave)
+            .arg("manage")
+            .arg(&project)
+            .arg("--run-report")
+            .arg("--executable")
+            .arg(&executable)
+            .arg("--mayaflux-root")
+            .arg(&install)
+            .output()
+            .unwrap();
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.status.success(), code == 0, "{output}");
+        for expected in [
+            "fixture stdout",
+            "fixture stderr",
+            "Previous log saved:",
+            "Console log:",
+            "Application report:",
+        ] {
+            assert!(output.contains(expected), "{output}");
+        }
+        assert!(
+            output.contains(&format!("Application exit code: {code}")),
+            "{output}"
+        );
+        let log = fs::read_to_string(project.join("mayaflux_run.txt")).unwrap();
+        assert!(log.contains("fixture stdout") && log.contains("fixture stderr"));
+        assert_eq!(
+            fs::read_to_string(project.join("data/log/mayaflux_report.log")).unwrap(),
+            "fixture application report"
+        );
+    }
+}
+
+#[test]
+fn cli_manage_adds_lila_idempotently_to_project_paths_with_spaces() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    for _ in 0..2 {
+        let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+            .args(["manage", project.to_str().unwrap(), "--with-lila"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let cmake = fs::read_to_string(project.join("cmake/mayaflux.cmake")).unwrap();
+    assert_eq!(cmake.matches("MayaFlux::MayaFluxHost)").count(), 1);
+    assert!(cmake.contains("$<TARGET_FILE_DIR:MayaFlux::MayaFluxHost>"));
+    assert!(cmake.contains("MayaFluxHost.dll"));
+}
+
+#[test]
+fn cli_manage_copies_shader_sources_from_a_controlled_installation() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let install = temporary
+        .0
+        .join("fake MayaFlux")
+        .join("share/MayaFlux/src/shaders");
+    fs::create_dir_all(install.join("nested")).unwrap();
+    fs::write(install.join("nested/effect.frag"), "installed shader").unwrap();
+    fs::write(project.join("data/shaders/custom.frag"), "user shader").unwrap();
+
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", project.to_str().unwrap(), "--copy-shader-sources"])
+        .env("MAYAFLUX_ROOT", temporary.0.join("fake MayaFlux"))
+        .output()
+        .unwrap();
+
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read(project.join("data/shaders/nested/effect.frag")).unwrap(),
+        b"installed shader"
+    );
+    assert_eq!(
+        fs::read(project.join("data/shaders/custom.frag")).unwrap(),
+        b"user shader"
+    );
+}
+
+#[test]
+fn cli_manage_requires_explicit_shader_conflict_replacement() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let install = temporary
+        .0
+        .join("fake MayaFlux")
+        .join("share/MayaFlux/src/shaders");
+    fs::create_dir_all(&install).unwrap();
+    fs::write(install.join("effect.frag"), "installed shader").unwrap();
+    let destination = project.join("data/shaders/effect.frag");
+    fs::write(&destination, "user shader").unwrap();
+    let install_root = temporary.0.join("fake MayaFlux");
+
+    let refused = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["manage", project.to_str().unwrap(), "--copy-shader-sources"])
+        .env("MAYAFLUX_ROOT", &install_root)
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("explicit replacement choice"));
+    assert_eq!(fs::read(&destination).unwrap(), b"user shader");
+
+    let replaced = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "manage",
+            project.to_str().unwrap(),
+            "--copy-shader-sources",
+            "--replace-shader-conflicts",
+        ])
+        .env("MAYAFLUX_ROOT", install_root)
+        .output()
+        .unwrap();
+    assert!(
+        replaced.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replaced.stderr)
+    );
+    assert_eq!(fs::read(destination).unwrap(), b"installed shader");
+}
+
+#[test]
+fn cli_creates_a_community_module_from_embedded_templates() {
+    let temporary = TestDirectory::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "community",
+            "audio_tools",
+            temporary.0.to_str().unwrap(),
+            "--description",
+            "Audio \"helpers\"",
+            "--min-version",
+            "0.6.0",
+            "--with-lila",
+        ])
+        .output()
+        .unwrap();
+
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let module = temporary.0.join("audio_tools");
+    assert!(module.join("src").is_dir());
+    assert!(!module.join("src/audio_tools.cpp").exists());
+    assert!(module.join("CMakeLists.txt").is_file());
+    assert!(module.join("README.md").is_file());
+    assert!(module.join("test/test_audio_tools.cpp").is_file());
+    assert!(module.join("audio_tools.cmake").is_file());
+    if Command::new("git")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        let git_root = Command::new("git")
+            .args([
+                "-C",
+                module.to_str().unwrap(),
+                "rev-parse",
+                "--show-toplevel",
+            ])
+            .output()
+            .unwrap();
+        assert!(git_root.status.success());
+        let staged = Command::new("git")
+            .args([
+                "-C",
+                module.to_str().unwrap(),
+                "diff",
+                "--cached",
+                "--name-only",
+            ])
+            .output()
+            .unwrap();
+        assert!(staged.status.success());
+        assert!(!String::from_utf8_lossy(&staged.stdout).trim().is_empty());
+    }
+    let manifest_text = fs::read_to_string(module.join("community.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest_text).unwrap();
+    assert_eq!(manifest["name"], "audio_tools");
+    assert_eq!(manifest["min_version"], "0.6.0");
+    assert_eq!(manifest["needs_lila"], true);
+    assert_eq!(manifest["description"], "Audio \"helpers\"");
+    let cmake = fs::read_to_string(module.join("audio_tools.cmake")).unwrap();
+    assert!(cmake.contains("set(MF_NEEDS_LILA ON)"));
+    assert!(cmake.contains("set(MF_MIN_VERSION \"0.6.0\")"));
+    let test_cmake = fs::read_to_string(module.join("test/CMakeLists.txt")).unwrap();
+    assert!(test_cmake.contains("set(MF_NEEDS_LILA ON)"));
+    assert!(test_cmake.contains("set(MF_MIN_VERSION \"0.6.0\")"));
+    assert!(
+        fs::read_to_string(module.join("CMakeLists.txt"))
+            .unwrap()
+            .contains("add_subdirectory(test)")
+    );
+    assert!(
+        fs::read_to_string(module.join("README.md"))
+            .unwrap()
+            .contains("Audio \"helpers\"")
+    );
+    assert!(!manifest_text.contains("@MODULE_NAME@"));
+
+    let default_result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["community", "default_module", temporary.0.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        default_result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&default_result.stderr)
+    );
+    let default_module = temporary.0.join("default_module");
+    let default_manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(default_module.join("community.json")).unwrap()).unwrap();
+    assert_eq!(default_manifest["min_version"], "0.5.0");
+    assert_eq!(default_manifest["needs_lila"], false);
+    assert!(
+        fs::read_to_string(default_module.join("default_module.cmake"))
+            .unwrap()
+            .contains("set(MF_NEEDS_LILA OFF)")
+    );
+}
+
+#[test]
+fn cli_rejects_invalid_community_names_without_writing_files() {
+    let temporary = TestDirectory::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["community", "Bad-Name", temporary.0.to_str().unwrap()])
+        .output()
+        .unwrap();
+
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Module name"));
+    assert_eq!(fs::read_dir(&temporary.0).unwrap().count(), 0);
+}
+
+#[test]
+fn cli_rejects_invalid_community_minimum_versions_without_writing_files() {
+    let temporary = TestDirectory::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "community",
+            "audio_tools",
+            temporary.0.to_str().unwrap(),
+            "--min-version",
+            "01.2.3",
+        ])
+        .output()
+        .unwrap();
+
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("major.minor.patch"));
+    assert_eq!(fs::read_dir(&temporary.0).unwrap().count(), 0);
+}
+
+#[test]
+fn cli_rejects_existing_community_module_without_overwriting_user_files() {
+    let temporary = TestDirectory::new();
+    let module = temporary.0.join("audio_tools");
+    fs::create_dir(&module).unwrap();
+    fs::write(module.join("keep.txt"), "user content").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["community", "audio_tools", temporary.0.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("already exists"));
+    assert_eq!(
+        fs::read_to_string(module.join("keep.txt")).unwrap(),
+        "user content"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_rejects_symlinked_project_creation_destination() {
+    use std::os::unix::fs::symlink;
+
+    let temporary = TestDirectory::new();
+    let target = temporary.0.join("target");
+    let link = temporary.0.join("link");
+    fs::create_dir(&target).unwrap();
+    symlink(&target, &link).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["new", "Demo", link.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("symbolic link"));
+    assert!(fs::read_dir(target).unwrap().next().is_none());
+}

@@ -1,180 +1,170 @@
 # Weave
 
-**Installer and project tool for MayaFlux.**
+**Installer and project tool for [MayaFlux](https://github.com/MayaFlux/MayaFlux).**
 
-Weave installs MayaFlux, creates projects, and manages community modules. Download it from [Releases](https://github.com/MayaFlux/Weave/releases).
+Weave installs MayaFlux, creates CMake projects, and helps you maintain projects and community modules. Use the desktop app or the standalone CLI.
 
----
+## Download
 
-## Installing MayaFlux
+Get the package for your platform from [Releases](https://github.com/MayaFlux/Weave/releases).
 
-Launch Weave and choose **Install MayaFlux**. Weave downloads the framework, installs all dependencies, and configures your environment. Restart your terminal when it finishes.
+| Platform | Package | Requirements |
+| --- | --- | --- |
+| Windows | EXE | x64, Windows 10 22H2 (build 19045) or later |
+| macOS | DMG | Apple Silicon, macOS 26 or later |
+| Linux | AppImage | x86_64, glibc 2.43 or later, FUSE |
 
-If something goes wrong, see [Diagnostics and bug reports](#diagnostics-and-bug-reports).
+- **Windows:** download and open the Windows x64 EXE. Launch normally; Weave requests administrator consent only when installing host software.
+- **macOS:** open the DMG and drag **Weave.app** to Applications. If Gatekeeper blocks the downloaded app, approve it through **System Settings > Privacy & Security > Open Anyway**.
+- **Linux:** install your distribution's FUSE support if it is missing. In your file manager, open the AppImage's **Properties > Permissions**, enable **Allow executing file as program** (the wording varies by desktop), then open it. If it is already executable, just open it. From a terminal, you can instead run:
 
----
+  ```sh
+  chmod +x Weave-linux.AppImage
+  ./Weave-linux.AppImage
+  ```
 
-## Creating a Project
+Each download includes the executable, templates, and resources needed to run Weave. Your operating system supplies the display and graphics driver. Building generated projects requires MayaFlux, CMake, Ninja, and a C++ compiler.
 
-Launch Weave and choose **Create Project**. Enter a name and pick a destination. Weave generates a ready-to-build project with the following structure:
+## Install MayaFlux
 
-```
-MyProject/
-├── CMakeLists.txt
-├── CMakePresets.json
-├── community.cmake
-├── cmake/
-│   ├── mayaflux.cmake
-│   ├── shaders.cmake
-│   └── build_community.cmake
-├── src/
-│   ├── main.cpp
-│   └── user_project.hpp
-├── data/
-│   └── shaders/
-├── validate.sh          # validate.bat and validate.ps1 on Windows
-├── run-report.sh        # run-report.bat and run-report.ps1 on Windows
-├── .vscode/             # if VS Code configuration was enabled
-│   ├── settings.json
-│   ├── tasks.json
-│   └── launch.json
-├── .gitignore
-└── README.md
-```
+Open Weave and choose **Install MayaFlux**, then select **Stable** or **Development**. Weave checks your system, installs MayaFlux and its build dependencies, and configures the environment where needed.
 
-`src/user_project.hpp` is where you write your code. It defines two functions:
+**Make the Weave CLI available in new terminals** is selected by default. Leave it selected to use the `Weave` command after installation, then open a new terminal. Uncheck it to leave your existing CLI setup untouched. You can also run `Weave install-cli` separately.
 
-- `settings()` runs before the engine starts. Configure sample rate, buffer size, graphics API, logging, and so on.
-- `compose()` is where you build your audio/visual processing graph.
+To update MayaFlux, run installation again for your chosen stream. Development installs check build freshness and can reuse a recent, verified installation. Switching between Stable and Development requires confirmation before replacement.
 
-On Windows and Linux, **Copy MayaFlux shader sources** optionally copies the installed `share/MayaFlux/src/shaders` tree into `data/shaders`, preserving nested paths and GLSL include files. It copies source files only; installed runtime SPIR-V remains in the MayaFlux installation.
+Installation uses winget on Windows, Homebrew on macOS, and your distribution's package manager on supported Linux distributions. Follow any authorization prompts and restart your terminal or Windows if requested. Weave asks before replacing another MayaFlux edition. If installation fails, review the reported error and retry; project operations remain available.
 
-### Engine configuration
+On Windows, setup and project validation also check installed graphics driver versions. Driver update advice includes download links and remains visible when installation finishes or fails. It does not block installation or cause validation to fail.
 
-A project loads `mayaflux.json` from its folder at startup when the file exists, or from the path given with `--config path/to/file.json`. The file sets audio, graphics, input, network and journal options; MayaFlux installs the Settings guide at `share/MayaFlux/guides/Settings.md`. Values set in `settings()` take precedence over the file, and `--config-override` reverses that. Relative file names in the journal and the project's file readers resolve against the project folder. Projects created with earlier versions of Weave keep their old `main.cpp`, so pass `--config` explicitly or copy the new template's `main.cpp`.
+## Create a project
 
-### Diagnostics and bug reports
+Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, include VS Code configuration, copy installed MayaFlux shader sources, and select **Fetch MayaFlux assets**. The asset option reads the list shipped by the installed MayaFlux and places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. The CLI equivalent is `Weave new <name> [destination] --fetch-assets`.
 
-Each new project includes two scripts. Run them from the project folder:
+Your project is an ordinary CMake directory. Write your code in `src/user_project.hpp`:
 
-| | Linux and macOS | Windows |
-|---|---|---|
-| Check the project | `./validate.sh` | `.\validate.bat` |
-| Collect a report | `./run-report.sh` | `.\run-report.bat` |
+- `settings()` configures the engine before it starts.
+- `compose()` builds your audio and visual processing graph.
 
-**`validate`** checks project files, presets, community module references, `mayaflux.json`, local shaders and the MayaFlux installation. It also lists the OS, the GPU and Vulkan driver, and whether the Vulkan validation layer is installed. On Windows it also checks tools and terminal settings. It does not configure, build, launch or modify anything, and Weave never runs it automatically. To check another folder, pass it as the first argument on Linux and macOS, or add `-ProjectRoot "C:\Path\To\Project"` on Windows.
+Configure and build from the project folder:
 
-On Windows, `validate.ps1` is also installed with Weave, so you can check the installation before you have a project:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "$env:MAYAFLUX_ROOT\share\weave\templates\validate.ps1"
-```
-
-It makes no changes and does not contact the network. If `MAYAFLUX_ROOT` is missing, use the script's full installed path and add `-MayaFluxRoot "C:\Your MayaFlux Folder"`.
-
-**`run-report`** runs the built project with the report configuration that MayaFlux installs at `share/MayaFlux/report/mayaflux.report.json`, which turns on the Vulkan validation layers and writes a complete log. Build the project first, reproduce the problem, then close the application. The script saves the console output to `mayaflux_run.txt` and the application writes `data/log/mayaflux_report.log`. Earlier logs are kept with a `.previous-` suffix, and the script returns the application's exit code. If the application stops before creating its report, attach the console log and say so.
-
-| Need | Linux and macOS | Windows |
-|---|---|---|
-| Several build configurations | `--configuration Debug` | `-Configuration Debug` |
-| Custom output location | `--executable path/to/binary` | `-Executable "path\to\MyProject.exe"` |
-| Custom MayaFlux installation | `--mayaflux-root PATH` | `-MayaFluxRoot "C:\Your MayaFlux Folder"` |
-
-Without an explicit installation, the scripts use `MAYAFLUX_ROOT`, then `/usr` and `/usr/local` on Linux or the installed Homebrew formula on macOS. On Windows they read `MAYAFLUX_ROOT` from the process, user or machine environment. The `.bat` launchers start the PowerShell scripts, keep the terminal's environment and pass the exit codes through. The `.ps1` scripts also run directly when your execution policy allows it. Existing projects keep their files; the scripts are generated when a project is created.
-
-To report a problem, run both scripts and open an issue with the [Weave project template](https://github.com/MayaFlux/MayaFlux/issues/new/choose).
-
-`CMakeLists.txt` is yours to edit. Add source files, link libraries, and set compiler flags as needed. The MayaFlux integration lives in `cmake/mayaflux.cmake` and is included automatically at the end of `CMakeLists.txt`.
-
-### Building
-
-`CMakePresets.json` ships with every project, giving IDEs and editors a zero-config starting point. It defines `debug` and `release` presets, both using Ninja into `build/`.
-
-```bash
-# using presets
-cmake --preset release
-cmake --build --preset release
-./build/MyProject
-
-# or without presets
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-./build/MyProject
-```
-
-On Windows, the binary lands in `build\MyProject.exe`. CLion, VS Code with the CMake extension, and Visual Studio all pick up the presets automatically when you open the project folder.
-
-### Live Coding (Lila)
-
-To enable live coding, check **Enable Live Coding (Lila)** in the project creation dialog. This links your project against `MayaFlux::MayaFluxHost`, embedding the Lila JIT compiler in your process. You can then connect [LilaCode](https://github.com/MayaFlux/LilaCode) (VS Code) or [lila.nvim](https://github.com/MayaFlux/lila.nvim) (Neovim) to evaluate C++ code against your running application in real time.
-
----
-
-## Community Modules
-
-Community modules are C++ source libraries that compile directly into your project. There is no plugin boundary or ABI to worry about; modules are just code.
-
-### Adding Modules
-
-In Weave, open your project and choose **Add Community Module**. Enter the module name and Weave will:
-
-1. Fetch the registry from [community-sources-registry](https://github.com/MayaFlux/community-sources-registry)
-2. Check that your MayaFlux version meets the module's minimum requirement
-3. Clone the module into `community/<name>/`
-4. Register it in `community.cmake`
-
-Rebuild your project after adding modules.
-
-Modules that already exist in `community/` are skipped. You can add multiple modules at once.
-
-A module can declare the system packages, manual installs and data assets it needs in its `community.json`. Weave reads and validates these declarations and tells you which modules declare them, but it does not install anything they list in this release. After adding a module, read its `community.json` and install what it lists with your package manager.
-
-### How Modules Integrate
-
-`community.cmake` lists module names, one per line. At configure time, `cmake/build_community.cmake` reads this file and calls `add_community()` for each entry, which includes the module's own `<name>.cmake`, builds it as an OBJECT library, and links it into your project. No manual CMake edits needed.
-
-### Creating a Module
-
-Choose **Create Community Module** in Weave. Enter a name (snake_case), a description, a minimum MayaFlux version, and whether the module requires Lila. Weave scaffolds:
-
-```
-my_module/
-├── src/                        <- your C++ sources go here
-├── test/
-│   ├── CMakeLists.txt
-│   └── test_my_module.cpp
-├── my_module.cmake
-├── CMakePresets.json
-├── community.json
-└── .gitignore
-```
-
-`my_module.cmake` defines the module as an OBJECT library linking `MayaFlux::MayaFluxLib`. If Lila is required, it also links `MayaFlux::MayaFluxHost`. Users call your constructors directly from their `compose()`.
-
-`community.json` carries registry metadata: name, description, minimum MayaFlux version, and whether Lila is required.
-
-The [community manifest contract](docs/COMMUNITY_MANIFEST.md) defines this metadata and typed declarations for community-module packages, manual installations, environment configuration, and verified assets.
-
-The `test/` directory contains a standalone CMake project for building and testing your module independently. `CMakePresets.json` at the module root points both presets at `test/build`, so any IDE opened on the module folder just works:
-
-```bash
+```sh
 cmake --preset release
 cmake --build --preset release
 ```
 
-The module is initialized as a git repository. Push it to GitHub and submit a PR to [community-sources-registry](https://github.com/MayaFlux/community-sources-registry) to list it publicly.
+Run `./build/YourProject` on Linux and macOS, or `.\build\YourProject.exe` on Windows. A `debug` preset is also included. You can open the folder in your preferred CMake-capable editor or IDE and edit `CMakeLists.txt` as your project grows.
 
----
+For live coding, enable **Live coding (Lila)** when creating the project, then connect [LilaCode](https://github.com/MayaFlux/LilaCode) for VS Code or [lila.nvim](https://github.com/MayaFlux/lila.nvim) for Neovim.
 
-## Links
+## Manage a project
 
-- [MayaFlux](https://github.com/MayaFlux/MayaFlux)
-- [LilaCode (VS Code)](https://github.com/MayaFlux/LilaCode)
-- [lila.nvim (Neovim)](https://github.com/MayaFlux/lila.nvim)
-- [Community Registry](https://github.com/MayaFlux/community-sources-registry)
+Choose **Projects > Manage Project**, then select the project folder containing `CMakeLists.txt`. All Manage actions use that selected project.
 
----
+### Add project options
+
+Select **Add Lila live coding**, **Copy MayaFlux shader sources**, **Fetch MayaFlux assets**, or a combination, then choose **Apply Selected Options**. Weave skips options already applied, identical shader files, and assets that match their SHA-256. Fetching assets replaces files that differ with the versions declared by the installed MayaFlux. From the CLI, use `Weave manage <project-dir> --fetch-assets`. If shader files differ, review the conflicts before choosing whether to keep or replace them. Customized Lila CMake layouts that cannot be identified safely are reported for manual review. Rebuild after changing project options.
+
+### Fetch project assets
+
+Use the separate **Fetch Project Assets** section in Manage Project to choose an asset manifest JSON file or type its path, then select **Fetch Project Assets**. The file uses MayaFlux's `schema_version: 1` asset-list format, with an `assets` array like the installed MayaFlux `assets.json`. Weave validates the list and fetches its HTTPS or pinned-Git files into the selected project's `data/` directory. Files with matching declared hashes are skipped; differing files are kept and reported. Existing files without a declared hash are treated as present. A required download failure can be retried with the same manifest. In the GUI, a relative manifest path is resolved from the selected project folder.
+
+The CLI equivalent is `Weave manage <project-dir> --fetch-project-assets <manifest.json>`; a relative manifest path is resolved from the CLI's current directory. This command does not use the installed MayaFlux asset list. For the asset fields and an example, see [Downloadable assets](docs/community_manifest.md#downloadable-assets); a project asset file wraps those entries in `{ "schema_version": 1, "assets": [...] }` and uses the project `data/` destination.
+
+### Validate the project
+
+Choose **Validate Project** to check the project files, MayaFlux installation, tools, and environment. Read the diagnostics and copy the selectable output when asking for help. Follow any `[FIX]` instructions, then use **Retry**. **Cancel** stops an active check.
+
+Validation does not build or run the project. Driver update advice and other informational messages do not by themselves make validation fail.
+
+### Run and collect a report
+
+Build your project first, then choose **Run & Report**. Leave the optional fields empty for automatic executable and MayaFlux discovery. If multiple builds exist, select a configuration or choose an executable explicitly. Select a MayaFlux installation folder if the project uses a different installation from your current environment.
+
+Reproduce the problem while Weave displays the application's output. Choose **Stop and collect** to request a normal shutdown and finish collecting diagnostics, or close the application normally. If the application does not respond, use **Force stop**; a forced termination may leave its report incomplete.
+
+Weave shows the paths of the reports that were created. Save or attach `mayaflux_run.txt` and, when available, `data/log/mayaflux_report.log`. Previous reports are saved with a `.previous-…` suffix before another run.
+
+If **Stop and collect** is unavailable for an older project, refresh its run/report script as described below. Force stop remains available.
+
+### Refresh project files
+
+Choose **Refresh Project Files** to compare the project with the templates in your current Weave download. Review the list before applying: all listed files start selected. **Uncheck files containing your own code or settings, including `src/main.cpp`, if you want to keep them.** `src/user_project.hpp` is excluded from refresh, even when missing. To update only diagnostics, leave just the validation and run/report scripts and their Windows launchers selected.
+
+Selected existing files are backed up under `.weave-refresh-backups/` before replacement. Community module registrations and shader sources are preserved. From the CLI, use `Weave manage <project-dir> --refresh` to preview, or `--refresh-apply` to apply; repeat `--refresh-skip <relative-path>` for each file you want to keep.
+
+## Community modules
+
+### Add modules to a project
+
+Choose **Projects > Manage Project**, select your project folder, and enter one or more module names under **Add Community Modules**. Weave looks them up in the [community registry](https://github.com/MayaFlux/community-sources-registry), checks their MayaFlux requirements, downloads them into `community/`, and registers them in `community.cmake`. Rebuild your project afterward.
+
+Existing module folders are checked and reused without replacing their contents. A module's unified `assets` list may fetch verified files from HTTPS or a pinned Git commit, or request a browser handoff. Weave asks before each browser launch. Complete any required steps in the browser and place downloaded files at the destination shown by Weave. You can decline and open the reported link later; module registration continues, but those actions remain pending. Weave does not wait for downloads or verify that browser actions are complete.
+
+A module's `community.json` may also declare packages, manual installations, and environment settings. Weave validates those declarations but leaves their setup to you. A failed required asset download leaves the module folder in place for retry and prevents registration. A differing existing asset file is preserved and reported while registration proceeds.
+
+### Create a module
+
+Choose **Projects > Create Community Module**. Enter a snake_case name, description, minimum MayaFlux version, and whether the module needs Lila. Weave creates the source folder, CMake configuration, `community.json`, and a test project. The test project uses plain C++ by default. Select **Use GoogleTest for module tests** for named tests and assertions, or add `--with-gtest` to the CLI command.
+
+The GoogleTest choice uses an installed GTest package when available. Otherwise CMake downloads the pinned 1.18.0 release during configuration. An offline build needs an installed GTest package or a local source directory passed as `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=<path>` when configuring. This choice affects the module's standalone tests, not the module when another project uses it.
+
+Build and test from the generated module folder:
+
+```sh
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+```
+
+See the [community manifest contract](docs/community_manifest.md) for the supported metadata and dependency declarations. To share a module, publish its repository and submit it to the community registry.
+
+## Command line
+
+The same download provides a CLI without opening the desktop app. The command is **`Weave` with a capital W**. Run `Weave --help` to see all options and `Weave --license` to read the license.
+
+If the command is not on PATH, use the executable's full path. For example, run `.\Weave-windows.exe --help` on Windows, `/Applications/Weave.app/Contents/MacOS/Weave --help` on macOS, or `./Weave-linux.AppImage --help` on Linux. CI artifact filenames also include the version and architecture; use the filename you downloaded.
+
+Run `Weave install-cli` to make the command available in new terminals. Windows installs it under `%USERPROFILE%\.local\bin`; Linux uses `~/.local/bin`; macOS uses the executable inside `/Applications/Weave.app`. Restart your terminal afterward. `Weave install stable --no-cli` installs MayaFlux without setting up CLI access.
+
+Examples below use `Weave` as shorthand for that executable:
+
+```sh
+Weave new AudioDemo /path/to/projects --with-lila
+Weave community audio_tools /path/to/modules --description "Audio helpers" --with-gtest
+Weave manage /path/to/AudioDemo terrain_field,audio_tools
+Weave manage /path/to/AudioDemo --with-lila --copy-shader-sources
+Weave manage /path/to/AudioDemo --copy-shader-sources --replace-shader-conflicts
+Weave manage /path/to/AudioDemo --validate
+Weave manage /path/to/AudioDemo --run-report --configuration Release
+Weave manage /path/to/AudioDemo --run-report --executable "/path with spaces/AudioDemo"
+Weave manage /path/to/AudioDemo --refresh
+Weave install stable
+Weave install-cli
+Weave install development --replace-conflict
+```
+
+Quote paths containing spaces. When a community module requests a browser action, the CLI prompts for confirmation; answer `y` to open the link. A declined action is reported for manual completion.
+
+## Diagnostics and bug reports
+
+Generated projects include scripts for checking the project and collecting a report:
+
+| Task | Linux and macOS | Windows |
+| --- | --- | --- |
+| Check project and installation | `./validate.sh` | `.\validate.bat` |
+| Run a built project and collect logs | `./run-report.sh` | `.\run-report.bat` |
+
+Run these from the project folder. Build the project before using `run-report`, reproduce the problem, then stop the application normally. **Stop and collect** and **Force stop** are controls in Weave's GUI. The Windows `.bat` launchers call the accompanying PowerShell scripts.
+
+For validation problems, copy the complete diagnostic output. For runtime problems, attach `mayaflux_run.txt` and `data/log/mayaflux_report.log` if it was created. A failed or forced run may produce only the console log. These scripts can be used without keeping Weave open.
+
+Report Weave problems through [Issues](https://github.com/MayaFlux/Weave/issues). For project runtime problems, use the [MayaFlux issue templates](https://github.com/MayaFlux/MayaFlux/issues/new/choose).
+
+## Development
+
+To build or contribute to Weave itself, see the [development guide](docs/develop.md).
 
 ## License
 
-GNU General Public License v3.0. See [LICENSE](LICENSE) for full terms.
+GNU General Public License v3.0. See [LICENSE.txt](LICENSE.txt).

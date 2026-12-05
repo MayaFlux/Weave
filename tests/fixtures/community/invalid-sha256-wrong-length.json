@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "name": "vector_module",
+  "min_version": "0.5.0",
+  "assets": [
+    {
+      "id": "terrain_textures",
+      "description": "Terrain texture collection.",
+      "source": {
+        "kind": "url",
+        "url": "https://example.org/terrain-textures-v1.zip",
+        "archive": "zip",
+        "max_extracted_size_bytes": 1712000000,
+        "max_files": 10000
+      },
+      "files": [
+        {
+          "from": "textures/data.bin",
+          "to": "textures/data.bin",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "size_bytes": 428000000
+        },
+        {
+          "from": "LICENSE",
+          "to": "textures/LICENSE",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "size_bytes": 1200
+        }
+      ],
+      "license": {
+        "spdx": "MIT",
+        "notice": "textures/LICENSE"
+      }
+    }
+  ]
+}

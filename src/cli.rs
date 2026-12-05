@@ -1,0 +1,612 @@
+//! Standalone command-line entry point for Weave operations.
+
+use crate::operations::assets;
+use crate::operations::community::{
+    CommunityCreationResult, CommunityModuleOptions, create_community_module,
+};
+use crate::operations::community_modules;
+use crate::operations::install;
+use crate::operations::project::{ProjectCreationResult, ProjectOptions, create_project};
+use crate::operations::project_options::{ShaderConflictPolicy, apply_project_options};
+use crate::operations::project_refresh::{self, Difference};
+use crate::operations::project_run_report::{RunReportOptions, run_project_report};
+use crate::operations::project_validation::validate_project;
+use std::path::Path;
+use std::process::ExitCode;
+
+/// Runs one CLI command and reports its result through stdout or stderr.
+pub fn run_cli(arguments: &[String]) -> ExitCode {
+    if arguments[0] == "--license" {
+        print!("{}", include_str!("../LICENSE.txt"));
+        return ExitCode::SUCCESS;
+    }
+    if arguments[0] == "--package-info" {
+        let mut info = serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "architecture": std::env::consts::ARCH,
+            "platform": std::env::consts::OS,
+            "resources": "embedded"
+        });
+        if cfg!(target_os = "windows") {
+            info["architecture"] = "x64".into();
+            info["minimumWindows"] = "10.0.19045".into();
+            info["runtime"] = if cfg!(target_feature = "crt-static") {
+                "static-msvc"
+            } else {
+                "dynamic-msvc"
+            }
+            .into();
+        }
+        println!("{info}");
+        return ExitCode::SUCCESS;
+    }
+    if arguments[0] == "--help" || arguments[0] == "-h" {
+        print_usage();
+        return ExitCode::SUCCESS;
+    }
+
+    if arguments[0] == "install-cli" {
+        if arguments.len() != 1 {
+            eprintln!("Usage: Weave install-cli");
+            return ExitCode::FAILURE;
+        }
+        return match crate::operations::cli_access::install() {
+            Ok(message) => {
+                println!("{message}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("[Weave ERROR] {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    if arguments[0] == "install" {
+        return match run_install(&arguments[1..]) {
+            Ok(message) => {
+                println!("{message}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("[Weave ERROR] {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    if arguments[0] == "community" {
+        return match run_community(&arguments[1..]) {
+            Ok(result) => {
+                println!("Community module created: {}", result.path.display());
+                if let Some(warning) = result.git_warning {
+                    eprintln!("[Weave WARNING] {warning}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("[Weave ERROR] {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    if arguments[0] == "manage" {
+        return match run_manage(&arguments[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("[Weave ERROR] {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    if arguments[0] != "new" {
+        eprintln!("Unknown command: {}", arguments[0]);
+        print_usage();
+        return ExitCode::FAILURE;
+    }
+
+    match run_new(&arguments[1..]) {
+        Ok(result) => {
+            println!("Project created: {}", result.path.display());
+            if let Some(warning) = result.git_warning {
+                eprintln!("[Weave WARNING] {warning}");
+            }
+            if let Some(warning) = result.asset_warning {
+                eprintln!("[Weave ERROR] {warning}");
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Err(error) => {
+            eprintln!("[Weave ERROR] {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_install(arguments: &[String]) -> Result<String, String> {
+    let mut channel = None;
+    let mut replace_conflict = false;
+    let mut install_cli_access = true;
+    #[cfg(target_os = "windows")]
+    let mut install_pipe = None;
+    for argument in arguments {
+        match argument.as_str() {
+            "--replace-conflict" => replace_conflict = true,
+            "--no-cli" => install_cli_access = false,
+            #[cfg(target_os = "windows")]
+            value if value.starts_with("--windows-install-pipe=") => {
+                install_pipe = value.strip_prefix("--windows-install-pipe=")
+            }
+            value if value.starts_with('-') => return Err(format!("Unknown option: {value}")),
+            value if channel.is_none() => channel = Some(value),
+            value => return Err(format!("Unexpected argument: {value}")),
+        }
+    }
+    let channel = channel.ok_or_else(|| {
+        "Usage: Weave install <stable|development> [--replace-conflict] [--no-cli]".to_owned()
+    })?;
+    #[cfg(target_os = "windows")]
+    if let Some(pipe) = install_pipe {
+        return crate::platform::install_windows_worker(channel, replace_conflict, pipe, &|line| {
+            println!("{line}")
+        })
+        .map_err(|error| error.to_string());
+    }
+    #[cfg(target_os = "linux")]
+    let password = read_linux_install_password(channel, replace_conflict)?;
+    #[cfg(not(target_os = "linux"))]
+    let password: Option<String> = None;
+    let message =
+        install::install_mayaflux(channel, replace_conflict, password.as_deref(), |line| {
+            println!("{line}")
+        })
+        .map_err(|error| error.to_string())?;
+    if install_cli_access {
+        match crate::operations::cli_access::install() {
+            Ok(line) => println!("{line}"),
+            Err(error) => eprintln!(
+                "[Weave WARNING] MayaFlux was installed, but CLI setup needs attention: {error}"
+            ),
+        }
+    }
+    Ok(message)
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_install_password(
+    channel: &str,
+    replace_conflict: bool,
+) -> Result<Option<String>, String> {
+    use std::io::{BufRead, IsTerminal, Write};
+    use std::os::fd::AsRawFd;
+
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        return Ok(None);
+    }
+    let conflict = install::check_mayaflux_conflict(channel).map_err(|error| error.to_string())?;
+    if let Some(installed_formula) = conflict
+        && !replace_conflict
+    {
+        return Err(install::InstallError::Conflict { installed_formula }.to_string());
+    }
+
+    struct RestoreEcho {
+        fd: i32,
+        original: libc::termios,
+    }
+    impl Drop for RestoreEcho {
+        fn drop(&mut self) {
+            unsafe { libc::tcsetattr(self.fd, libc::TCSANOW, &self.original) };
+        }
+    }
+
+    let fd = stdin.as_raw_fd();
+    let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
+    if unsafe { libc::tcgetattr(fd, &mut original) } != 0 {
+        return Err(format!(
+            "Could not read terminal settings for installation password: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let mut hidden = original;
+    hidden.c_lflag &= !libc::ECHO;
+    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &hidden) } != 0 {
+        return Err(format!(
+            "Could not hide installation password input: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let restore = RestoreEcho { fd, original };
+    eprint!("Password for MayaFlux installation: ");
+    std::io::stderr()
+        .flush()
+        .map_err(|error| error.to_string())?;
+    let mut password = String::new();
+    let result = stdin.lock().read_line(&mut password);
+    drop(restore);
+    eprintln!();
+    let count = result.map_err(|error| format!("Could not read installation password: {error}"))?;
+    if count == 0 {
+        return Err("Installation password input ended before a password was entered.".into());
+    }
+    password.truncate(password.trim_end_matches(['\r', '\n']).len());
+    if password.is_empty() {
+        return Err("Installation password cannot be empty.".into());
+    }
+    Ok(Some(password))
+}
+
+fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
+    let mut name = None;
+    let mut destination = None;
+    let mut options = ProjectOptions::default();
+
+    for argument in arguments {
+        match argument.as_str() {
+            "--with-lila" => options.with_lila = true,
+            "--no-vscode" => options.with_vscode = false,
+            "--copy-shader-sources" => options.copy_shader_sources = true,
+            "--fetch-assets" => options.fetch_assets = true,
+            value if value.starts_with('-') => return Err(format!("Unknown option: {value}")),
+            value if name.is_none() => name = Some(value),
+            value if destination.is_none() => destination = Some(value),
+            value => return Err(format!("Unexpected argument: {value}")),
+        }
+    }
+
+    let name = name.ok_or_else(|| {
+        "Project name required: Weave new <name> [destination] [options]".to_owned()
+    })?;
+    let destination = match destination {
+        Some(path) => Path::new(path).to_path_buf(),
+        None => std::env::current_dir().map_err(|error| error.to_string())?,
+    };
+    create_project(name, &destination, options).map_err(|error| error.to_string())
+}
+
+fn run_manage(arguments: &[String]) -> Result<(), String> {
+    let Some(project_path) = arguments.first() else {
+        return Err("Usage: Weave manage <project-dir> [module-name,...] [options]".to_owned());
+    };
+
+    let mut module_names = Vec::new();
+    let mut with_lila = false;
+    let mut copy_shader_sources = false;
+    let mut fetch_assets = false;
+    let mut project_asset_manifest = None;
+    let mut replace_shader_conflicts = false;
+    let mut validate = false;
+    let mut run_report = false;
+    let mut refresh_preview = false;
+    let mut refresh_apply = false;
+    let mut refresh_skip = Vec::new();
+    let mut report_options = RunReportOptions::default();
+
+    let mut arguments = arguments[1..].iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--validate" => validate = true,
+            "--run-report" => run_report = true,
+            "--refresh" => refresh_preview = true,
+            "--refresh-apply" => refresh_apply = true,
+            "--refresh-skip" => refresh_skip.push(
+                Path::new(arguments.next().ok_or("Missing value for --refresh-skip")?)
+                    .to_path_buf(),
+            ),
+            "--with-lila" => with_lila = true,
+            "--copy-shader-sources" => copy_shader_sources = true,
+            "--fetch-assets" => fetch_assets = true,
+            "--fetch-project-assets" => {
+                project_asset_manifest = Some(
+                    arguments
+                        .next()
+                        .ok_or("Missing manifest path for --fetch-project-assets")?
+                        .to_owned(),
+                );
+            }
+            "--replace-shader-conflicts" => replace_shader_conflicts = true,
+            "--configuration" => {
+                report_options.configuration = Some(
+                    arguments
+                        .next()
+                        .ok_or_else(|| "Missing value for --configuration".to_owned())?
+                        .to_string(),
+                );
+            }
+            "--executable" => {
+                report_options.executable = Some(
+                    Path::new(
+                        arguments
+                            .next()
+                            .ok_or_else(|| "Missing value for --executable".to_owned())?,
+                    )
+                    .to_path_buf(),
+                );
+            }
+            "--mayaflux-root" => {
+                report_options.mayaflux_root = Some(
+                    Path::new(
+                        arguments
+                            .next()
+                            .ok_or_else(|| "Missing value for --mayaflux-root".to_owned())?,
+                    )
+                    .to_path_buf(),
+                );
+            }
+            value if value.starts_with('-') => {
+                return Err(format!("Unknown manage option: {value}"));
+            }
+            value => module_names.push(value.to_owned()),
+        }
+    }
+
+    if !run_report
+        && (report_options.configuration.is_some()
+            || report_options.executable.is_some()
+            || report_options.mayaflux_root.is_some())
+    {
+        return Err("Run-report options require --run-report.".to_owned());
+    }
+
+    // Refresh has its own preview and apply flow, separate from the other actions.
+    if refresh_preview || refresh_apply {
+        if !module_names.is_empty()
+            || with_lila
+            || copy_shader_sources
+            || fetch_assets
+            || project_asset_manifest.is_some()
+            || validate
+            || run_report
+            || (refresh_preview && refresh_apply)
+        {
+            return Err("Run project refresh separately from other Manage actions.".to_owned());
+        }
+        if !refresh_apply && !refresh_skip.is_empty() {
+            return Err("--refresh-skip requires --refresh-apply.".to_owned());
+        }
+        let preview = project_refresh::preview(Path::new(project_path))?;
+        if preview.files.is_empty() {
+            println!("All refreshable project files match the current Weave templates.");
+            return Ok(());
+        }
+        for file in &preview.files {
+            println!(
+                "{}: {}",
+                match file.difference {
+                    Difference::Missing => "Missing",
+                    Difference::Changed => "Changed",
+                },
+                file.relative.display()
+            );
+        }
+        if refresh_apply {
+            for skip in &refresh_skip {
+                if !preview.files.iter().any(|file| &file.relative == skip) {
+                    return Err(format!(
+                        "File is not in the refresh preview: {}",
+                        skip.display()
+                    ));
+                }
+            }
+            let selected = preview
+                .files
+                .iter()
+                .filter(|file| !refresh_skip.contains(&file.relative))
+                .map(|file| file.relative.clone())
+                .collect::<Vec<_>>();
+            let result = project_refresh::apply(&preview, &selected)?;
+            println!("Refreshed {} project file(s).", result.replaced);
+            if let Some(backup) = result.backup {
+                println!("Original files: {}", backup.display());
+            }
+        }
+        return Ok(());
+    }
+
+    if !refresh_skip.is_empty() {
+        return Err("--refresh-skip requires --refresh-apply.".to_owned());
+    }
+    if module_names.is_empty()
+        && !with_lila
+        && !copy_shader_sources
+        && !fetch_assets
+        && project_asset_manifest.is_none()
+        && !validate
+        && !run_report
+    {
+        return Err("Usage: Weave manage <project-dir> [module-name,...] [options]".to_owned());
+    }
+
+    if with_lila || copy_shader_sources {
+        for message in apply_project_options(
+            Path::new(project_path),
+            with_lila,
+            copy_shader_sources,
+            if replace_shader_conflicts {
+                ShaderConflictPolicy::Replace
+            } else {
+                ShaderConflictPolicy::Reject
+            },
+        )
+        .map_err(|error| error.to_string())?
+        {
+            println!("{message}");
+        }
+    }
+
+    if fetch_assets {
+        assets::fetch_project_assets(Path::new(project_path), &mut |message| {
+            println!("{message}")
+        })
+        .map_err(|error| error.to_string())?;
+    }
+
+    if let Some(manifest) = project_asset_manifest {
+        assets::fetch_project_assets_from_file(
+            Path::new(project_path),
+            Path::new(&manifest),
+            &mut |message| println!("{message}"),
+        )
+        .map_err(|error| error.to_string())?;
+    }
+
+    if !module_names.is_empty() {
+        community_modules::add_to_project(
+            Path::new(project_path),
+            &module_names,
+            confirm_community_url,
+            |message| println!("{message}"),
+        )
+        .map_err(|error| error.to_string())?;
+    }
+
+    if validate {
+        let cancellation = std::sync::atomic::AtomicBool::new(false);
+        let result = validate_project(Path::new(project_path), &cancellation, &|line| {
+            println!("{line}")
+        })
+        .map_err(|error| format!("Project validation could not run: {error}"))?;
+        if result.findings {
+            return Err("Project validation completed with findings. Review the [FIX] entries above, then run `Weave manage <project-dir> --validate` again.".to_owned());
+        }
+    }
+
+    if run_report {
+        let cancellation = std::sync::atomic::AtomicBool::new(false);
+        let result = run_project_report(
+            Path::new(project_path),
+            &report_options,
+            None,
+            &cancellation,
+            &|line| println!("{line}"),
+        )
+        .map_err(|error| format!("Run & Report could not start: {error}"))?;
+        if result.application_exit_code != 0 {
+            return Err(format!(
+                "The project exited with code {}. Console log: {}. Application report: {}",
+                result.application_exit_code,
+                result.console_log.as_deref().unwrap_or("not reported"),
+                result
+                    .application_report
+                    .as_deref()
+                    .unwrap_or("not reported")
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn confirm_community_url(url: &str) -> bool {
+    use std::io::{IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        return false;
+    }
+    eprint!("Open community URL in your browser?\n{url}\n[y/N]: ");
+    if std::io::stderr().flush().is_err() {
+        return false;
+    }
+    let mut answer = String::new();
+    std::io::stdin()
+        .read_line(&mut answer)
+        .is_ok_and(|bytes| bytes > 0 && answer.trim().eq_ignore_ascii_case("y"))
+}
+
+fn run_community(arguments: &[String]) -> Result<CommunityCreationResult, String> {
+    let mut name = None;
+    let mut destination = None;
+    let mut options = CommunityModuleOptions::default();
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--with-lila" => options.needs_lila = true,
+            "--with-gtest" => options.use_gtest = true,
+            "--description" => {
+                options.description = arguments
+                    .next()
+                    .ok_or_else(|| "Missing value for --description".to_owned())?
+                    .to_string();
+            }
+            "--min-version" => {
+                options.min_version = arguments
+                    .next()
+                    .ok_or_else(|| "Missing value for --min-version".to_owned())?
+                    .to_string();
+            }
+            value if value.starts_with('-') => return Err(format!("Unknown option: {value}")),
+            value if name.is_none() => name = Some(value),
+            value if destination.is_none() => destination = Some(value),
+            value => return Err(format!("Unexpected argument: {value}")),
+        }
+    }
+    let name = name.ok_or_else(|| {
+        "Module name required: Weave community <module-name> [destination-dir] [options]".to_owned()
+    })?;
+    let destination = match destination {
+        Some(path) => Path::new(path).to_path_buf(),
+        None => std::env::current_dir().map_err(|error| error.to_string())?,
+    };
+    create_community_module(name, &destination, &options).map_err(|error| error.to_string())
+}
+
+fn print_usage() {
+    println!("{}", usage_text());
+}
+
+fn usage_text() -> &'static str {
+    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-assets          Fetch assets from installed MayaFlux\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-assets          Fetch assets from installed MayaFlux\n  --fetch-project-assets <file> Fetch assets from a selected manifest\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{run_community, usage_text};
+
+    #[test]
+    fn usage_advertises_manage_instead_of_update() {
+        let usage = usage_text();
+        assert!(usage.contains("Weave manage <project-dir> [module-name,...] [options]"));
+        assert!(usage.contains("--validate              Run the project's validation script"));
+        assert!(
+            usage.contains("--run-report            Run a built project and collect diagnostics")
+        );
+        assert!(!usage.contains("Weave update"));
+    }
+
+    #[test]
+    fn community_gtest_flag_generates_discovered_tests() {
+        let destination = std::env::temp_dir().join(format!(
+            "weave-gtest-cli-{}",
+            crate::filesystem::unique_id()
+        ));
+        std::fs::create_dir(&destination).unwrap();
+        let arguments = [
+            "audio_tools".to_owned(),
+            destination.to_string_lossy().into_owned(),
+            "--with-gtest".to_owned(),
+        ];
+        let result = run_community(&arguments);
+        let generated = result.as_ref().ok().map(|created| created.path.clone());
+        let cmake = generated
+            .as_ref()
+            .map(|path| std::fs::read_to_string(path.join("test/CMakeLists.txt")).unwrap());
+        let source = generated
+            .as_ref()
+            .map(|path| std::fs::read_to_string(path.join("test/test_audio_tools.cpp")).unwrap());
+        std::fs::remove_dir_all(&destination).unwrap();
+
+        assert!(result.is_ok(), "{result:?}");
+        let cmake = cmake.unwrap();
+        assert!(cmake.contains("find_package(GTest QUIET)"));
+        assert!(cmake.contains("FetchContent_MakeAvailable(googletest)"));
+        assert!(cmake.contains("gtest_discover_tests(test_audio_tools DISCOVERY_MODE PRE_TEST)"));
+        assert!(cmake.contains("GTest::gtest"));
+        let source = source.unwrap();
+        assert!(source.contains("#include <gtest/gtest.h>"));
+        assert!(source.contains("TEST("));
+    }
+}
