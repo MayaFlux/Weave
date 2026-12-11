@@ -131,6 +131,8 @@ Examples below use `Weave` as shorthand for that executable:
 
 ```sh
 Weave new AudioDemo /path/to/projects --with-lila
+Weave new AudioDemo /path/to/projects --with-agent-skill codex
+Weave manage /path/to/AudioDemo --with-agent-skill claude
 Weave community audio_tools /path/to/modules --description "Audio helpers" --with-gtest
 Weave manage /path/to/AudioDemo terrain_field,audio_tools
 Weave manage /path/to/AudioDemo --with-lila --copy-shader-sources
@@ -143,6 +145,8 @@ Weave install stable
 Weave install-cli
 Weave install development --replace-conflict
 ```
+
+Use `--with-agent-skill codex`, `claude`, or `copilot` with `new` or `manage` to install the bundled MayaFlux Weave skill in that project. Weave adds the skill and its references under the selected agent’s project skill directory. Existing project instructions and locally edited skill files are preserved. Running the same command again leaves identical files in place.
 
 Quote paths containing spaces. When a community module requests a browser action, the CLI prompts for confirmation; answer `y` to open the link. A declined action is reported for manual completion.
 

@@ -82,6 +82,155 @@ fn create_manage_project(root: &Path) -> PathBuf {
 }
 
 #[test]
+fn cli_agent_skill_is_opt_in_for_new_projects() {
+    let temporary = TestDirectory::new();
+    for (name, agent, location) in [
+        ("CodexProject", "codex", ".agents/skills"),
+        ("ClaudeProject", "claude", ".claude/skills"),
+        ("CopilotProject", "copilot", ".github/skills"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+            .args([
+                "new",
+                name,
+                temporary.0.to_str().unwrap(),
+                "--with-agent-skill",
+                agent,
+            ])
+            .current_dir(&temporary.0)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let skill = temporary.0.join(name).join(location).join("mayaflux-weave");
+        assert_eq!(
+            fs::read(skill.join("SKILL.md")).unwrap(),
+            include_bytes!("../resources/skills/mayaflux-weave/SKILL.md")
+        );
+        assert!(skill.join("references/host-setup.md").is_file());
+        assert!(skill.join("references/project-workflows.md").is_file());
+    }
+
+    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(["new", "PlainProject", temporary.0.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let plain = temporary.0.join("PlainProject");
+    for location in [".agents/skills", ".claude/skills", ".github/skills"] {
+        assert!(!plain.join(location).exists());
+    }
+}
+
+#[test]
+fn cli_agent_skill_preserves_project_instructions_and_local_edits() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let instructions = project.join("AGENTS.md");
+    fs::write(&instructions, "Project instructions").unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_weave"))
+            .args([
+                "manage",
+                project.to_str().unwrap(),
+                "--with-agent-skill",
+                "codex",
+            ])
+            .current_dir(&temporary.0)
+            .output()
+            .unwrap()
+    };
+    let skill = project.join(".agents/skills/mayaflux-weave");
+    let output = run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(run().status.success());
+    assert_eq!(
+        fs::read_to_string(instructions).unwrap(),
+        "Project instructions"
+    );
+
+    let entry = skill.join("SKILL.md");
+    let crlf = fs::read_to_string(&entry)
+        .unwrap()
+        .lines()
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    fs::write(&entry, &crlf).unwrap();
+    assert!(run().status.success());
+    assert_eq!(fs::read_to_string(&entry).unwrap(), crlf);
+
+    let missing_reference = skill.join("references/host-setup.md");
+    fs::remove_file(&missing_reference).unwrap();
+    fs::write(skill.join("SKILL.md"), "My customized skill").unwrap();
+    let output = run();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("SKILL.md"));
+    assert_eq!(
+        fs::read_to_string(skill.join("SKILL.md")).unwrap(),
+        "My customized skill"
+    );
+    assert!(!missing_reference.exists());
+}
+
+#[test]
+fn cli_agent_skill_concurrent_installs_leave_one_complete_skill() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let launch = || {
+        Command::new(env!("CARGO_BIN_EXE_weave"))
+            .args([
+                "manage",
+                project.to_str().unwrap(),
+                "--with-agent-skill",
+                "codex",
+            ])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let first = launch();
+    let second = launch();
+    for process in [first, second] {
+        let output = process.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let installed = project.join(".agents/skills/mayaflux-weave");
+    assert!(installed.join("SKILL.md").is_file());
+    assert!(installed.join("references/host-setup.md").is_file());
+    assert!(installed.join("references/project-workflows.md").is_file());
+}
+
+#[test]
+fn cli_agent_skill_rejects_unknown_agent_before_creating_a_project() {
+    let temporary = TestDirectory::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args([
+            "new",
+            "Typo",
+            temporary.0.to_str().unwrap(),
+            "--with-agent-skill",
+            "unknown",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown agent"));
+    assert!(!temporary.0.join("Typo").exists());
+}
+
+#[test]
 fn cli_fetch_assets_uses_installed_manifest_for_new_and_manage() {
     let temporary = TestDirectory::new();
     let installed = temporary.0.join("MayaFlux prefix");

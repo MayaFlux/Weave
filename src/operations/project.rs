@@ -1,5 +1,6 @@
 //! Project creation and the templates used by project refresh.
 
+use super::project_options::AgentSkill;
 use crate::git::initialize_repository;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -19,6 +20,7 @@ pub struct ProjectOptions {
     pub with_vscode: bool,
     pub copy_shader_sources: bool,
     pub fetch_assets: bool,
+    pub agent_skill: Option<AgentSkill>,
 }
 
 /// Location of a created project and any nonfatal Git setup warning.
@@ -36,6 +38,7 @@ impl Default for ProjectOptions {
             with_vscode: true,
             copy_shader_sources: false,
             fetch_assets: false,
+            agent_skill: None,
         }
     }
 }
@@ -402,6 +405,13 @@ pub(crate) fn project_template_files(
     files
         .into_iter()
         .map(|(path, contents, executable)| (PathBuf::from(path), contents, executable))
+        .chain(
+            options
+                .agent_skill
+                .into_iter()
+                .flat_map(AgentSkill::files)
+                .map(|(path, contents)| (path, contents.to_owned(), false)),
+        )
         .collect()
 }
 
@@ -620,6 +630,7 @@ mod tests {
                 with_vscode: true,
                 copy_shader_sources: false,
                 fetch_assets: false,
+                agent_skill: None,
             },
         )
         .unwrap()

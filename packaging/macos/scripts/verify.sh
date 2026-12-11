@@ -62,6 +62,9 @@ grep -q 'Weave manage' "$TEMP_DIR/help.txt"
 mkdir -p "$TEMP_DIR/projects"
 "$CLI" new PackageSmoke "$TEMP_DIR/projects"
 [[ -s "$TEMP_DIR/projects/PackageSmoke/CMakeLists.txt" ]]
+"$CLI" manage "$TEMP_DIR/projects/PackageSmoke" --with-agent-skill codex
+skill="$TEMP_DIR/projects/PackageSmoke/.agents/skills/mayaflux-weave"
+[[ -s "$skill/SKILL.md" && -s "$skill/references/host-setup.md" && -s "$skill/references/project-workflows.md" ]]
 
 # Exercise successful module addition through the packaged CLI with a controlled
 # registry and repository checkout. No live registry or repository is contacted.

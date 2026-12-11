@@ -62,6 +62,14 @@ try {
     New-Item -ItemType Directory -Path $projects | Out-Null
     Invoke-PackagedCli @('new','PackageSmoke',$projects) | Write-Host
     $project = Join-Path $projects 'PackageSmoke'
+    Invoke-PackagedCli @('manage',$project,'--with-agent-skill','claude') | Write-Host
+    $skill = Join-Path $project '.claude/skills/mayaflux-weave'
+    foreach ($resource in @('SKILL.md','references/host-setup.md','references/project-workflows.md')) {
+        $path = Join-Path $skill $resource
+        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or !(Get-Item -LiteralPath $path).Length) {
+            throw "Bundled agent skill is incomplete: $resource"
+        }
+    }
     Invoke-PackagedCli @('manage',$project,'--with-lila') | Write-Host
     $enabledCmake = Get-Content -Raw -LiteralPath (Join-Path $project 'cmake/mayaflux.cmake')
     if (!$enabledCmake.Contains('MayaFlux::MayaFluxHost') -or !$enabledCmake.Contains('MayaFluxHost.dll')) { throw 'Packaged Manage did not enable Lila integration.' }

@@ -149,8 +149,31 @@ pub const RESOURCES: &[(&str, &str)] = &[
     ),
 ];
 
+pub(crate) const AGENT_SKILL_RESOURCES: &[(&str, &str)] = &[
+    (
+        "SKILL.md",
+        include_str!("../resources/skills/mayaflux-weave/SKILL.md"),
+    ),
+    (
+        "references/host-setup.md",
+        include_str!("../resources/skills/mayaflux-weave/references/host-setup.md"),
+    ),
+    (
+        "references/project-workflows.md",
+        include_str!("../resources/skills/mayaflux-weave/references/project-workflows.md"),
+    ),
+];
+
 pub fn verify_embedded() -> Result<(), String> {
     let mut seen = std::collections::BTreeSet::new();
+    for (relative, contents) in AGENT_SKILL_RESOURCES {
+        crate::filesystem::validate_relative(Path::new(relative))?;
+        if contents.is_empty() {
+            return Err(format!(
+                "Bundled agent skill resource is empty: {relative}."
+            ));
+        }
+    }
     for (relative, contents) in RESOURCES {
         crate::filesystem::validate_relative(Path::new(relative))?;
         if contents.is_empty() || !seen.insert(relative) {

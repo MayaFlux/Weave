@@ -7,7 +7,9 @@ use crate::operations::community::{
 use crate::operations::community_modules;
 use crate::operations::install;
 use crate::operations::project::{ProjectCreationResult, ProjectOptions, create_project};
-use crate::operations::project_options::{ShaderConflictPolicy, apply_project_options};
+use crate::operations::project_options::{
+    AgentSkill, ShaderConflictPolicy, apply_project_options, install_agent_skill,
+};
 use crate::operations::project_refresh::{self, Difference};
 use crate::operations::project_run_report::{RunReportOptions, run_project_report};
 use crate::operations::project_validation::validate_project;
@@ -246,9 +248,11 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
     let mut destination = None;
     let mut options = ProjectOptions::default();
 
-    for argument in arguments {
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--with-lila" => options.with_lila = true,
+            "--with-agent-skill" => read_agent_skill(&mut options.agent_skill, arguments.next())?,
             "--no-vscode" => options.with_vscode = false,
             "--copy-shader-sources" => options.copy_shader_sources = true,
             "--fetch-assets" => options.fetch_assets = true,
@@ -269,6 +273,21 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
     create_project(name, &destination, options).map_err(|error| error.to_string())
 }
 
+fn read_agent_skill(
+    selected: &mut Option<AgentSkill>,
+    argument: Option<&String>,
+) -> Result<(), String> {
+    if selected.is_some() {
+        return Err("Specify --with-agent-skill once.".to_owned());
+    }
+    *selected = Some(
+        argument
+            .ok_or("Missing agent for --with-agent-skill")?
+            .parse()?,
+    );
+    Ok(())
+}
+
 fn run_manage(arguments: &[String]) -> Result<(), String> {
     let Some(project_path) = arguments.first() else {
         return Err("Usage: Weave manage <project-dir> [module-name,...] [options]".to_owned());
@@ -278,6 +297,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     let mut with_lila = false;
     let mut copy_shader_sources = false;
     let mut fetch_assets = false;
+    let mut agent_skill = None;
     let mut project_asset_manifest = None;
     let mut replace_shader_conflicts = false;
     let mut validate = false;
@@ -299,6 +319,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
                     .to_path_buf(),
             ),
             "--with-lila" => with_lila = true,
+            "--with-agent-skill" => read_agent_skill(&mut agent_skill, arguments.next())?,
             "--copy-shader-sources" => copy_shader_sources = true,
             "--fetch-assets" => fetch_assets = true,
             "--fetch-project-assets" => {
@@ -359,6 +380,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
             || with_lila
             || copy_shader_sources
             || fetch_assets
+            || agent_skill.is_some()
             || project_asset_manifest.is_some()
             || validate
             || run_report
@@ -415,11 +437,20 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         && !with_lila
         && !copy_shader_sources
         && !fetch_assets
+        && agent_skill.is_none()
         && project_asset_manifest.is_none()
         && !validate
         && !run_report
     {
         return Err("Usage: Weave manage <project-dir> [module-name,...] [options]".to_owned());
+    }
+
+    if let Some(skill) = agent_skill {
+        if install_agent_skill(Path::new(project_path), skill).map_err(|error| error.to_string())? {
+            println!("Installed the MayaFlux Weave agent skill.");
+        } else {
+            println!("The MayaFlux Weave agent skill is already installed.");
+        }
     }
 
     if with_lila || copy_shader_sources {
@@ -559,7 +590,7 @@ fn print_usage() {
 }
 
 fn usage_text() -> &'static str {
-    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-assets          Fetch assets from installed MayaFlux\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-assets          Fetch assets from installed MayaFlux\n  --fetch-project-assets <file> Fetch assets from a selected manifest\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
+    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-assets          Fetch assets from installed MayaFlux\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-assets          Fetch assets from installed MayaFlux\n  --fetch-project-assets <file> Fetch assets from a selected manifest\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
 }
 
 #[cfg(test)]

@@ -121,6 +121,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
                 with_vscode: window.get_with_vscode(),
                 copy_shader_sources: window.get_copy_shader_sources(),
                 fetch_assets: window.get_fetch_assets(),
+                agent_skill: None,
             };
 
             let worker = creation.clone();
