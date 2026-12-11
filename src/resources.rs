@@ -162,6 +162,10 @@ pub(crate) const AGENT_SKILL_RESOURCES: &[(&str, &str)] = &[
         "references/project-workflows.md",
         include_str!("../resources/skills/mayaflux-weave/references/project-workflows.md"),
     ),
+    (
+        "references/mayaflux-guide.md",
+        include_str!("../resources/skills/mayaflux-weave/references/mayaflux-guide.md"),
+    ),
 ];
 
 pub fn verify_embedded() -> Result<(), String> {

@@ -58,7 +58,7 @@ run_package_case() {
     grep -q 'Weave install-cli' "$case_dir/help.txt" || fail "$case_name is missing CLI setup command"
     "$launcher" new PackageSmoke "$case_dir/projects" --with-agent-skill codex
     local skill="$project/.agents/skills/mayaflux-weave"
-    [[ -s "$skill/SKILL.md" && -s "$skill/references/host-setup.md" && -s "$skill/references/project-workflows.md" ]] \
+    [[ -s "$skill/SKILL.md" && -s "$skill/references/host-setup.md" && -s "$skill/references/project-workflows.md" && -s "$skill/references/mayaflux-guide.md" ]] \
         || fail "$case_name bundled agent skill is incomplete"
     [[ -s "$project/CMakeLists.txt" && -s "$project/src/main.cpp" ]] \
         || fail "$case_name project creation or templates failed"

@@ -15,6 +15,7 @@ Use the capital W. Check `Weave --package-info` and top-level `Weave --help`. He
 
 - [Host setup and shell diagnostics](references/host-setup.md) covers MayaFlux installation and repair, macOS Homebrew and `ZDOTDIR`, Windows WinGet packages and the x64 toolchain, and how to compare persisted settings with an editor or terminal's environment.
 - [Project and community workflows](references/project-workflows.md) covers create, configure, build, refresh, Lila, shaders, asset downloads and reuse, and scaffolding, testing, and adding community modules.
+- [MayaFlux AI guide](references/mayaflux-guide.md) covers how to design with MayaFlux, find the right API, and verify it against the version in the user’s project. Read it before writing MayaFlux project code.
 
 ## Validate and diagnose
 

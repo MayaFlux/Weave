@@ -64,7 +64,7 @@ try {
     $project = Join-Path $projects 'PackageSmoke'
     Invoke-PackagedCli @('manage',$project,'--with-agent-skill','claude') | Write-Host
     $skill = Join-Path $project '.claude/skills/mayaflux-weave'
-    foreach ($resource in @('SKILL.md','references/host-setup.md','references/project-workflows.md')) {
+    foreach ($resource in @('SKILL.md','references/host-setup.md','references/project-workflows.md','references/mayaflux-guide.md')) {
         $path = Join-Path $skill $resource
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or !(Get-Item -LiteralPath $path).Length) {
             throw "Bundled agent skill is incomplete: $resource"

@@ -112,6 +112,10 @@ fn cli_agent_skill_is_opt_in_for_new_projects() {
         );
         assert!(skill.join("references/host-setup.md").is_file());
         assert!(skill.join("references/project-workflows.md").is_file());
+        assert_eq!(
+            fs::read(skill.join("references/mayaflux-guide.md")).unwrap(),
+            include_bytes!("../resources/skills/mayaflux-weave/references/mayaflux-guide.md"),
+        );
     }
 
     let output = Command::new(env!("CARGO_BIN_EXE_weave"))
