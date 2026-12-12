@@ -58,6 +58,19 @@ mkdir -p "$WORK/release"
 printf 'stale release instructions\n' > "$WORK/release/release-notes.md"
 bash "$SCRIPT" assemble "$WORK/packages" "$WORK/release"
 (cd "$WORK/release" && sha256sum --check SHA256SUMS)
+if [[ "$VERSION" == 0.6.1 ]]; then
+    GITHUB_REF=refs/heads/main bash "$SCRIPT" assemble "$WORK/packages" "$WORK/stable-release"
+    for folder in release stable-release; do
+        notes="$WORK/$folder/release-notes.md"
+        for highlight in '--list-assets --tag' '--with-agent-skill codex' 'Run & Report cleanup'; do
+            grep -Fq -- "$highlight" "$notes"
+        done
+        awk '/^## What.*changed in Weave 0[.]6[.]1$/ { highlights = NR }
+             /^## Downloads$/ { downloads = NR }
+             END { exit !(highlights && downloads > highlights) }' "$notes"
+    done
+    grep -Fxq '# Weave v0.6.1' "$WORK/stable-release/release-notes.md"
+fi
 grep -Fq 'Windows 10 22H2' "$WORK/release/release-notes.md"
 grep -Fq '[Executable]' "$WORK/release/release-notes.md"
 grep -Fq 'Weave-windows.exe' "$WORK/release/SHA256SUMS"
