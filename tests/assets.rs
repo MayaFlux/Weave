@@ -139,11 +139,21 @@ fn git_asset() -> Vec<weave::operations::assets::Asset> {
 #[test]
 fn parses_shipped_git_asset_and_browser_handoff() {
     let shipped = r#"{"schema_version":1,"assets":[{"id":"silero_vad","description":"VAD weights","source":{"kind":"git","repo":"https://github.com/snakers4/silero-vad","ref":"fb7d7c7f5df63235f0afd037d8397593829aeb41"},"files":[{"from":"src/silero.safetensors","to":"tensors/silero.safetensors","sha256":"c59271c284ae9c8335d795d60e0bfdb71aaaceec578d9bd9ffc1b8153c319ea1","size_bytes":1239748},{"from":"LICENSE","to":"tensors/LICENSE"}],"license":{"spdx":"MIT","notice":"tensors/LICENSE"}}]}"#;
-    assert_eq!(
-        parse_asset_list(shipped, AssetContext::Shipped)
-            .unwrap()
-            .len(),
-        1
+    let untagged = parse_asset_list(shipped, AssetContext::Shipped).unwrap();
+    assert!(untagged[0].tags.is_empty());
+
+    let tagged = shipped.replace(
+        r#""description":"VAD weights""#,
+        r#""description":"VAD weights","tags":["audio","speech"]"#,
+    );
+    let assets = parse_asset_list(&tagged, AssetContext::Shipped).unwrap();
+    assert_eq!(assets[0].tags, ["audio", "speech"]);
+    assert!(
+        parse_asset_list(
+            &tagged.replace(r#""audio","speech""#, r#""audio","audio""#),
+            AssetContext::Shipped,
+        )
+        .is_err()
     );
 
     let community = r#"[{"id":"model","description":"Open provider page","source":{"kind":"browser","url":"https://example.org/download#models"},"files":[{"to":"models/model.bin"}]}]"#;

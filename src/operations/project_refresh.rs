@@ -77,6 +77,7 @@ pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
     };
     let options = ProjectOptions {
         fetch_assets: false,
+        agent_skill: None,
         with_lila,
         with_vscode: true,
         copy_shader_sources: false,

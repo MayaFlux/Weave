@@ -1,6 +1,7 @@
 import { CheckBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
 import { WeaveTheme } from "../theme.slint";
 import { AppButton } from "../components/mod.slint";
+import { AssetPickerPanel, AssetPickerState } from "../components/asset_picker.slint";
 import { HintLineEdit } from "../components/hint_line_edit.slint";
 
 export component ManageProjectScreen inherits VerticalBox {
@@ -13,14 +14,15 @@ export component ManageProjectScreen inherits VerticalBox {
     in property <bool> can_copy_shader_sources;
     in-out property <bool> add_lila;
     in-out property <bool> add_shader_sources;
-    in-out property <bool> fetch_assets;
     in-out property <string> asset_manifest_path;
 
     callback back;
     callback add_community_modules;
     callback apply_options;
     callback choose_asset_manifest;
-    callback fetch_project_assets;
+    callback load_asset_manifest;
+    callback asset_manifest_edited;
+    callback fetch_project_assets(bool);
     callback validate_project;
     callback run_report;
     callback refresh_project;
@@ -115,23 +117,6 @@ export component ManageProjectScreen inherits VerticalBox {
                             }
                         }
 
-                        VerticalBox {
-                            spacing: 4px;
-                            CheckBox {
-                                text: "Fetch MayaFlux assets";
-                                checked <=> root.fetch_assets;
-                                enabled: !root.busy;
-                            }
-                            Text {
-                                text: "Downloads extra files such as model weights into the project's data folder. Downloads can be large; select this only when your project needs them. Existing MayaFlux assets are checked and repaired.";
-                                color: WeaveTheme.text-secondary;
-                                font-size: WeaveTheme.font-description;
-                                preferred-width: 0px;
-                                horizontal-stretch: 1;
-                                wrap: word-wrap;
-                            }
-                        }
-
                         Text {
                             text: "Lila updates the project's MayaFlux CMake integration. Existing shader files are checked before copying.";
                             color: WeaveTheme.text-muted;
@@ -144,7 +129,7 @@ export component ManageProjectScreen inherits VerticalBox {
                         AppButton {
                             text: root.busy ? "Applying…" : "Apply Selected Options";
                             primary: true;
-                            enabled: !root.busy && (root.add_lila || root.add_shader_sources || root.fetch_assets);
+                            enabled: !root.busy && (root.add_lila || root.add_shader_sources);
                             clicked => { root.apply_options(); }
                         }
                     }
@@ -323,7 +308,7 @@ export component ManageProjectScreen inherits VerticalBox {
                         font-weight: 700;
                     }
                     Text {
-                        text: "Choose an asset manifest JSON file for this project. Files are fetched into data/. Existing files with different contents are kept.";
+                        text: "Browse the installed MayaFlux asset list or load a project asset manifest. Downloads go into data/. A project manifest keeps existing files with different contents. The installed list can repair them.";
                         color: WeaveTheme.text-secondary;
                         font-size: WeaveTheme.font-body;
                         preferred-width: 0px;
@@ -334,7 +319,8 @@ export component ManageProjectScreen inherits VerticalBox {
                         spacing: 12px;
                         HintLineEdit {
                             text <=> root.asset_manifest_path;
-                            hint: "Path to assets.json";
+                            hint: "Project manifest path (optional)";
+                            edited => { root.asset_manifest_edited(); }
                             enabled: !root.busy;
                             horizontal-stretch: 1;
                         }
@@ -344,10 +330,30 @@ export component ManageProjectScreen inherits VerticalBox {
                             clicked => { root.choose_asset_manifest(); }
                         }
                         AppButton {
-                            text: "Fetch Project Assets";
+                            text: "Load asset list";
+                            enabled: !root.busy;
+                            clicked => { root.load_asset_manifest(); }
+                        }
+                    }
+
+                    AssetPickerPanel {
+                        busy: root.busy;
+                    }
+
+                    HorizontalBox {
+                        spacing: 12px;
+                        AppButton {
+                            text: "Download selected assets";
+                            min-width: 190px;
                             primary: true;
-                            enabled: !root.busy && !root.asset_manifest_path.is-empty;
-                            clicked => { root.fetch_project_assets(); }
+                            enabled: !root.busy && AssetPickerState.has_selection;
+                            clicked => { root.fetch_project_assets(false); }
+                        }
+                        AppButton {
+                            text: "Download all assets";
+                            min-width: 158px;
+                            enabled: !root.busy && AssetPickerState.has_available;
+                            clicked => { root.fetch_project_assets(true); }
                         }
                     }
                 }

@@ -595,7 +595,7 @@ int main(void) {
     #[test]
     fn windows_stop_request_reaches_the_console_handler_and_collects_report() {
         use std::sync::atomic::Ordering;
-        use std::sync::{Arc, mpsc};
+        use std::sync::{Arc, Mutex, mpsc};
         use std::time::Duration;
 
         let root = std::env::temp_dir().join(format!(
@@ -660,10 +660,21 @@ fn main() {
         let (done, timeout) = mpsc::channel();
         let watchdog = Arc::clone(&force);
         let timer = std::thread::spawn(move || {
-            if timeout.recv_timeout(Duration::from_secs(15)).is_err() {
+            // PowerShell startup and Add-Type compilation need their own budget.
+            // A readiness message starts the shorter shutdown deadline.
+            let timed_out = match timeout.recv_timeout(Duration::from_secs(60)) {
+                Ok(false) => matches!(
+                    timeout.recv_timeout(Duration::from_secs(15)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ),
+                Err(mpsc::RecvTimeoutError::Timeout) => true,
+                _ => false,
+            };
+            if timed_out {
                 watchdog.store(true, Ordering::Relaxed);
             }
         });
+        let progress = Mutex::new(Vec::new());
         let result = run_project_report(
             &project,
             &RunReportOptions {
@@ -674,14 +685,23 @@ fn main() {
             Some(&stop),
             &force,
             &|line| {
+                progress.lock().unwrap().push(line.to_owned());
                 if line.contains("fixture ready") {
+                    let _ = done.send(false);
                     stop.store(true, Ordering::Relaxed);
                 }
             },
         );
-        done.send(()).unwrap();
+        // An expired watchdog has already dropped its receiver.
+        let _ = done.send(true);
         timer.join().unwrap();
-        let result = result.unwrap();
+        let progress = progress.into_inner().unwrap().join("\n");
+        assert!(
+            !force.load(Ordering::Relaxed),
+            "Run & Report watchdog expired (startup: 60s, shutdown and collection: 15s).\nResult: {result:?}\nProgress:\n{progress}"
+        );
+        let result = result
+            .unwrap_or_else(|error| panic!("Run & Report failed: {error}\nProgress:\n{progress}"));
         assert_eq!(result.application_exit_code, 0);
         assert!(result.output.contains("fixture stopped"));
         assert_eq!(

@@ -1,6 +1,7 @@
 //! Inspects and applies optional features to an existing MayaFlux project.
 //! Edits are planned before a single transaction changes project files.
 
+mod agent_skill;
 mod lila;
 mod shaders;
 #[cfg(test)]
@@ -8,6 +9,8 @@ mod tests;
 mod transaction;
 
 use super::project::read_shader_sources_at;
+pub use agent_skill::AgentSkill;
+pub(crate) use agent_skill::install_agent_skill;
 #[cfg(test)]
 use lila::enable_lila;
 use lila::inspect_lila;

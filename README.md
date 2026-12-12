@@ -35,11 +35,11 @@ To update MayaFlux, run installation again for your chosen stream. Development i
 
 Installation uses winget on Windows, Homebrew on macOS, and your distribution's package manager on supported Linux distributions. Follow any authorization prompts and restart your terminal or Windows if requested. Weave asks before replacing another MayaFlux edition. If installation fails, review the reported error and retry; project operations remain available.
 
-On Windows, setup and project validation also check installed graphics driver versions. Driver update advice includes download links and remains visible when installation finishes or fails. It does not block installation or cause validation to fail.
+On Windows, setup and project validation offer driver update advice when the Windows inventory identifies a single graphics adapter and Weave has a verified version cutoff. Advice includes a download link, remains visible when installation finishes or fails, and does not block setup or validation. Project validation lists installed adapters and driver versions in its Graphics section. For an existing project, use **Refresh Project Files** to update its copy of `validate.ps1`.
 
 ## Create a project
 
-Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, include VS Code configuration, copy installed MayaFlux shader sources, and select **Fetch MayaFlux assets**. The asset option reads the list shipped by the installed MayaFlux and places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. The CLI equivalent is `Weave new <name> [destination] --fetch-assets`.
+Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, include VS Code configuration, copy installed MayaFlux shader sources, and choose assets from the installed MayaFlux manifest. The picker can show the full list or just the entries with a selected tag. It keeps your selections while you browse other tags. Weave places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. From the CLI, use `Weave new <name> [destination] --asset <id>` for a specific asset. Repeat `--asset` to fetch more, or use `--fetch-assets` for the full list.
 
 Your project is an ordinary CMake directory. Write your code in `src/user_project.hpp`:
 
@@ -63,13 +63,15 @@ Choose **Projects > Manage Project**, then select the project folder containing 
 
 ### Add project options
 
-Select **Add Lila live coding**, **Copy MayaFlux shader sources**, **Fetch MayaFlux assets**, or a combination, then choose **Apply Selected Options**. Weave skips options already applied, identical shader files, and assets that match their SHA-256. Fetching assets replaces files that differ with the versions declared by the installed MayaFlux. From the CLI, use `Weave manage <project-dir> --fetch-assets`. If shader files differ, review the conflicts before choosing whether to keep or replace them. Customized Lila CMake layouts that cannot be identified safely are reported for manual review. Rebuild after changing project options.
+Select **Add Lila live coding**, **Copy MayaFlux shader sources**, or both, then choose **Apply Selected Options**. Use the asset picker in the **Fetch Project Assets** section to download installed MayaFlux assets. Weave skips options already applied, identical shader files, and assets that match their SHA-256. Fetching assets replaces files that differ with the versions declared by the installed MayaFlux. From the CLI, use `Weave manage <project-dir> --list-assets --tag <tag>` to find asset IDs. Use `--asset <id>` to fetch specific entries or `--fetch-assets` to fetch the full list. If shader files differ, review the conflicts before choosing whether to keep or replace them. Customized Lila CMake layouts that cannot be identified safely are reported for manual review. Rebuild after changing project options.
 
 ### Fetch project assets
 
-Use the separate **Fetch Project Assets** section in Manage Project to choose an asset manifest JSON file or type its path, then select **Fetch Project Assets**. The file uses MayaFlux's `schema_version: 1` asset-list format, with an `assets` array like the installed MayaFlux `assets.json`. Weave validates the list and fetches its HTTPS or pinned-Git files into the selected project's `data/` directory. Files with matching declared hashes are skipped; differing files are kept and reported. Existing files without a declared hash are treated as present. A required download failure can be retried with the same manifest. In the GUI, a relative manifest path is resolved from the selected project folder.
+In **Fetch Project Assets**, browse the installed MayaFlux list or choose a project manifest JSON file. If you type a manifest path, choose **Load asset list**. Use the tag filter to narrow the displayed rows, then download your selection or the full list. The file uses MayaFlux's `schema_version: 1` asset-list format, with an `assets` array like the installed MayaFlux `assets.json`. Weave validates the list and fetches its HTTPS or pinned-Git files into the selected project's `data/` directory. Files with matching declared hashes are skipped; differing files are kept and reported. Existing files without a declared hash are treated as present. A required download failure can be retried with the same manifest. In the GUI, a relative manifest path is resolved from the selected project folder.
 
-The CLI equivalent is `Weave manage <project-dir> --fetch-project-assets <manifest.json>`; a relative manifest path is resolved from the CLI's current directory. This command does not use the installed MayaFlux asset list. For the asset fields and an example, see [Downloadable assets](docs/community_manifest.md#downloadable-assets); a project asset file wraps those entries in `{ "schema_version": 1, "assets": [...] }` and uses the project `data/` destination.
+The CLI equivalent is `Weave manage <project-dir> --fetch-project-assets <manifest.json>`. Add repeatable `--asset <id>` to fetch specific entries. To browse that manifest, add `--list-assets` and optionally `--tag <tag>` and leave off the download options. The CLI resolves a relative manifest path from its current directory. This command does not use the installed MayaFlux asset list. For the asset fields and an example, see [Downloadable assets](docs/community_manifest.md#downloadable-assets); a project asset file wraps those entries in `{ "schema_version": 1, "assets": [...] }` and uses the project `data/` destination.
+
+To reuse assets from a compatible project, copy the needed folders under `data/tensors/` or `data/fonts/` to the same relative paths. Copy the complete asset folder so companion files and licenses travel with it. If a runtime report names a missing file, match its destination in the manifest to an asset ID. For example, the default English phoneme extractor uses both Silero and HuBERT. Fetch them with `Weave manage <project-dir> --asset silero_vad --asset hubert_phoneme_en`.
 
 ### Validate the project
 
@@ -131,9 +133,13 @@ Examples below use `Weave` as shorthand for that executable:
 
 ```sh
 Weave new AudioDemo /path/to/projects --with-lila
+Weave new AudioDemo /path/to/projects --with-agent-skill codex
+Weave manage /path/to/AudioDemo --with-agent-skill claude
 Weave community audio_tools /path/to/modules --description "Audio helpers" --with-gtest
 Weave manage /path/to/AudioDemo terrain_field,audio_tools
 Weave manage /path/to/AudioDemo --with-lila --copy-shader-sources
+Weave manage /path/to/AudioDemo --list-assets --tag pitch
+Weave manage /path/to/AudioDemo --asset swiftf0
 Weave manage /path/to/AudioDemo --copy-shader-sources --replace-shader-conflicts
 Weave manage /path/to/AudioDemo --validate
 Weave manage /path/to/AudioDemo --run-report --configuration Release
@@ -143,6 +149,8 @@ Weave install stable
 Weave install-cli
 Weave install development --replace-conflict
 ```
+
+Use `--with-agent-skill codex`, `claude`, or `copilot` with `new` or `manage` to install the bundled MayaFlux Weave skill in that project. Weave adds the skill, its workflow references, and the [MayaFlux AI guide](resources/skills/mayaflux-weave/references/mayaflux-guide.md) under the selected agent’s project skill directory. Existing project instructions and locally edited skill files are preserved. Running the same command again leaves identical files in place.
 
 Quote paths containing spaces. When a community module requests a browser action, the CLI prompts for confirmation; answer `y` to open the link. A declined action is reported for manual completion.
 

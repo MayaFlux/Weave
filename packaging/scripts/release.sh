@@ -40,6 +40,10 @@ assemble() {
     done
     local download="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
     local guide="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+    local highlights_file="$ROOT/packaging/release-notes/$VERSION.md" highlights=""
+    if [[ -s "$highlights_file" ]]; then
+        highlights="$(cat "$highlights_file")"$'\n\n'
+    fi
     mkdir -p "$destination"
     cp "$macos" "$destination/Weave-macos.dmg"
     cp "$linux" "$destination/Weave-linux.AppImage"
@@ -51,7 +55,7 @@ assemble() {
 Install MayaFlux, create projects and community modules, and manage existing projects.
 Use the desktop app or the standalone CLI.
 
-## Downloads
+${highlights}## Downloads
 
 | Platform | Download | Requirements |
 | --- | --- | --- |

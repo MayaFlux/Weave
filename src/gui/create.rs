@@ -1,11 +1,12 @@
 //! Project and community module creation from the desktop UI.
 
+use super::asset_picker::AssetPicker;
 use super::controller::GuiController;
 use super::state::OperationKind;
 use super::view::publish_result;
 use crate::operations::community::{self, CommunityModuleOptions, create_community_module};
 use crate::operations::project::{
-    self, ProjectCreationError, ProjectCreationResult, ProjectOptions, create_project,
+    self, ProjectCreationError, ProjectCreationResult, ProjectOptions, create_project_with_assets,
 };
 use crate::{AppScreen, MainWindow, ResultKind};
 use slint::ComponentHandle;
@@ -83,7 +84,15 @@ fn community_form_error(
 
 /// Connects both creation forms to the shared operations.
 /// Filesystem work runs on workers so the forms stay responsive.
-pub(super) fn register(window: &MainWindow, controller: &GuiController) {
+pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: &AssetPicker) {
+    let browser = assets.clone();
+    let weak = window.as_weak();
+    window.on_load_create_assets(move || {
+        if let Some(window) = weak.upgrade() {
+            browser.load(&window, None);
+        }
+    });
+
     let weak_window_for_picker = window.as_weak();
     window.on_choose_destination(move || {
         let Some(window) = weak_window_for_picker.upgrade() else {
@@ -101,6 +110,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
     });
 
     let creation = controller.clone();
+    let browser = assets.clone();
     window.on_create_project(move || {
         creation.with_window(|window| {
             if window.get_busy() {
@@ -116,11 +126,13 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
 
             let name = window.get_project_name().to_string();
             let destination = window.get_destination().to_string();
+            let (selected, _) = browser.download(false);
             let options = ProjectOptions {
                 with_lila: window.get_with_lila(),
                 with_vscode: window.get_with_vscode(),
                 copy_shader_sources: window.get_copy_shader_sources(),
-                fetch_assets: window.get_fetch_assets(),
+                fetch_assets: !selected.is_empty(),
+                agent_skill: None,
             };
 
             let worker = creation.clone();
@@ -138,10 +150,11 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
                     return;
                 }
 
-                let outcome = project_creation_outcome(create_project(
+                let outcome = project_creation_outcome(create_project_with_assets(
                     &name,
                     Path::new(&destination),
                     options,
+                    Some(&selected),
                 ));
                 worker.complete(ticket.id, move |window| {
                     if outcome.return_to_projects {

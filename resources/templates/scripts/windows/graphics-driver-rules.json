@@ -12,10 +12,10 @@
     {
       "name": "AMD",
       "providerPattern": "^(?:Advanced Micro Devices(?:,? Inc\\.?)?|AMD|ATI Technologies(?: Inc\\.?)?)$",
-      "minimumWindowsVersion": "32.0.22029.1019",
-      "release": "Adrenalin 25.11.1 feature branch",
+      "minimumWindowsVersion": null,
+      "release": null,
       "downloadUrl": "https://www.amd.com/en/support/download/drivers.html",
-      "basis": "First documented Windows Host Image Copy feature branch. Other branches with the same Adrenalin release name can have older Windows driver versions. This is an update advisory, not a hardware support determination.",
+      "basis": "Adrenalin 25.11.1 documents Host Image Copy for one branch. Other supported AMD branches use lower Windows driver numbers, so a vendor-wide cutoff cannot identify an available update.",
       "sources": ["https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-VULKAN.html", "https://gpuopen.com/version-table/"]
     },
     {

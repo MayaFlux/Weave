@@ -23,3 +23,5 @@ xcuserdata/
 *.moved-aside
 *.hmap
 *.dSYM/
+
+/planning/

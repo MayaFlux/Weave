@@ -3,6 +3,7 @@
 mod report_output;
 mod tasks;
 
+use super::asset_picker::AssetPicker;
 use super::controller::GuiController;
 use super::state::OperationKind;
 use super::view::publish_result;
@@ -16,18 +17,19 @@ use std::path::PathBuf;
 
 /// Connects Manage Project actions to the application controller.
 /// Registration is grouped by the action a person takes on the screen.
-pub(super) fn register(window: &MainWindow, controller: &GuiController) {
-    register_selection(window, controller);
+pub(super) fn register(window: &MainWindow, controller: &GuiController, browser: &AssetPicker) {
+    register_selection(window, controller, browser);
     register_modules(window, controller);
     register_options(window, controller);
-    register_project_assets(window, controller);
+    register_project_assets(window, controller, browser);
     register_refresh(window, controller);
     register_processes(window, controller);
     register_conflicts(window, controller);
 }
 
-fn register_selection(window: &MainWindow, controller: &GuiController) {
+fn register_selection(window: &MainWindow, controller: &GuiController, browser: &AssetPicker) {
     let picker = controller.clone();
+    let browser = browser.clone();
     window.on_choose_manage_project(move || {
         picker.with_window(|window| {
             if window.get_busy() {
@@ -42,12 +44,12 @@ fn register_selection(window: &MainWindow, controller: &GuiController) {
                 window.set_screen(AppScreen::ManageProject);
                 window.set_add_lila_option(false);
                 window.set_add_shader_sources_option(false);
-                window.set_fetch_assets_option(false);
                 window.set_asset_manifest_path("".into());
                 window.set_run_report_configuration("".into());
                 window.set_run_report_executable("".into());
                 window.set_run_report_mayaflux_root("".into());
 
+                browser.load(window, None);
                 tasks::inspect_options(&picker, window);
             }
         });
@@ -117,55 +119,68 @@ fn register_options(window: &MainWindow, controller: &GuiController) {
     });
 }
 
-fn register_project_assets(window: &MainWindow, controller: &GuiController) {
+fn register_project_assets(window: &MainWindow, controller: &GuiController, browser: &AssetPicker) {
     let picker = controller.clone();
+    let asset_list = browser.clone();
+    window.on_asset_manifest_edited(move || {
+        picker.with_window(|window| asset_list.manifest_edited(window));
+    });
+
+    let picker = controller.clone();
+    let asset_list = browser.clone();
+    window.on_load_asset_manifest(move || {
+        picker.with_window(|window| {
+            let Some(project) = picker.selected_project() else {
+                return;
+            };
+            let input = window.get_asset_manifest_path();
+            let input = input.trim();
+            let manifest = (!input.is_empty()).then(|| project.join(input));
+            asset_list.load(window, manifest);
+        });
+    });
+
+    let picker = controller.clone();
+    let asset_list = browser.clone();
     window.on_choose_asset_manifest(move || {
         picker.with_window(|window| {
             if window.get_busy() {
                 return;
             }
-            let mut dialog = rfd::FileDialog::new();
+            let mut dialog = rfd::FileDialog::new().add_filter("Asset manifest", &["json"]);
             if let Some(project) = picker.selected_project() {
                 dialog = dialog.set_directory(project);
             }
             if let Some(manifest) = dialog.pick_file() {
                 window.set_asset_manifest_path(manifest.display().to_string().into());
+                asset_list.load(window, Some(manifest));
             }
         });
     });
 
     let fetch = controller.clone();
-    window.on_fetch_project_assets(move || {
-        fetch.with_window(|window| {
+    let browser = browser.clone();
+    window.on_fetch_project_assets(move |all| {
+        fetch.with_window(|_| {
             let Some(project) = fetch.selected_project() else {
                 return;
             };
-            let input = window.get_asset_manifest_path().trim().to_owned();
-            if input.is_empty() {
-                publish_result(
-                    window,
-                    ResultKind::Error,
-                    "Could not fetch project assets",
-                    "Choose an asset manifest JSON file first.".to_owned(),
-                );
+            let (selected, replace) = browser.download(all);
+            if selected.is_empty() {
                 return;
             }
-            let manifest = PathBuf::from(input);
-            let manifest = if manifest.is_absolute() {
-                manifest
-            } else {
-                project.join(manifest)
-            };
             let Some(ticket) = fetch.begin(OperationKind::FetchProjectAssets) else {
                 return;
             };
             let worker = fetch.clone();
             std::thread::spawn(move || {
                 let mut lines = Vec::new();
-                let outcome =
-                    assets::fetch_project_assets_from_file(&project, &manifest, &mut |line| {
-                        lines.push(line)
-                    });
+                let outcome = assets::fetch_selected_project_assets(
+                    &project,
+                    &selected,
+                    replace,
+                    &mut |line| lines.push(line),
+                );
                 let (kind, title, message) = match outcome {
                     Ok(result) => {
                         lines.push(format!(

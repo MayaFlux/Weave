@@ -38,6 +38,8 @@ pub struct Asset {
     #[serde(default)]
     pub platforms: Option<Vec<String>>,
     #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
     pub optional: bool,
     #[serde(default = "data_root")]
     pub root: String,
@@ -47,6 +49,22 @@ pub struct Asset {
     #[serde(default)]
     pub license: Option<AssetLicense>,
 }
+impl Asset {
+    pub fn available_on_host(&self) -> bool {
+        self.platforms.as_ref().is_none_or(|platforms| {
+            platforms
+                .iter()
+                .any(|platform| platform == std::env::consts::OS)
+        })
+    }
+
+    pub fn declared_size(&self) -> Option<u64> {
+        self.files
+            .iter()
+            .try_fold(0_u64, |total, file| total.checked_add(file.size_bytes?))
+    }
+}
+
 fn data_root() -> String {
     "data".to_owned()
 }
@@ -134,6 +152,14 @@ fn validate_assets(assets: &[Asset], context: AssetContext) -> Result<(), AssetE
         }
         if !ids.insert(name) {
             return Err(fail(format!("Duplicate asset id: {name}")));
+        }
+        let mut tags = HashSet::new();
+        for tag in &asset.tags {
+            if !valid_identifier(tag) || !tags.insert(tag) {
+                return Err(fail(format!(
+                    "{name}: invalid or duplicate asset tag {tag:?}"
+                )));
+            }
         }
         if asset.description.is_empty() || has_control(&asset.description) {
             return Err(fail(format!("{name}: description is required")));
@@ -398,24 +424,66 @@ pub fn installed_asset_list_path() -> Result<PathBuf, AssetError> {
     )))
 }
 
+/// Loads the installed asset list or a supplied project manifest without fetching files.
+pub fn load_project_assets(manifest: Option<&Path>) -> Result<Vec<Asset>, AssetError> {
+    let path = match manifest {
+        Some(path) => path.to_path_buf(),
+        None => installed_asset_list_path()?,
+    };
+    crate::filesystem::no_links(&path).map_err(fail)?;
+    if !path.is_file() {
+        return Err(fail(format!(
+            "Asset manifest is not a file: {}",
+            path.display()
+        )));
+    }
+    let source = fs::read_to_string(&path)
+        .map_err(|error| fail(format!("Could not read {}: {error}", path.display())))?;
+    parse_asset_list(&source, AssetContext::Shipped)
+}
+
+pub fn select_project_assets(assets: Vec<Asset>, ids: &[String]) -> Result<Vec<Asset>, AssetError> {
+    for id in ids {
+        let asset = assets.iter().find(|asset| &asset.id == id).ok_or_else(|| {
+            fail(format!(
+                "Unknown asset {id:?}. Use --list-assets to see the available IDs."
+            ))
+        })?;
+        if !asset.available_on_host() {
+            return Err(fail(format!(
+                "Asset {id:?} is unavailable on this platform."
+            )));
+        }
+    }
+    Ok(assets
+        .into_iter()
+        .filter(|asset| ids.contains(&asset.id))
+        .collect())
+}
+
+pub fn fetch_selected_project_assets(
+    project: &Path,
+    assets: &[Asset],
+    replace: bool,
+    report: &mut impl FnMut(String),
+) -> Result<ApplyResult, AssetError> {
+    apply_assets_with(
+        project,
+        None,
+        assets,
+        replace,
+        &HostTransport,
+        &|_| Ok(false),
+        report,
+    )
+}
+
 /// Fetches the installed MayaFlux asset list for a project.
 pub fn fetch_project_assets(
     project: &Path,
     report: &mut impl FnMut(String),
 ) -> Result<ApplyResult, AssetError> {
-    let path = installed_asset_list_path()?;
-    let source = fs::read_to_string(&path)
-        .map_err(|error| fail(format!("Could not read {}: {error}", path.display())))?;
-    let assets = parse_asset_list(&source, AssetContext::Shipped)?;
-    apply_assets_with(
-        project,
-        None,
-        &assets,
-        true,
-        &HostTransport,
-        &|_| Ok(false),
-        report,
-    )
+    fetch_selected_project_assets(project, &load_project_assets(None)?, true, report)
 }
 
 /// Applies a user-selected MayaFlux asset list to a project without replacing differing files.
@@ -424,23 +492,10 @@ pub fn fetch_project_assets_from_file(
     manifest: &Path,
     report: &mut impl FnMut(String),
 ) -> Result<ApplyResult, AssetError> {
-    crate::filesystem::no_links(manifest).map_err(fail)?;
-    if !manifest.is_file() {
-        return Err(fail(format!(
-            "Asset manifest is not a file: {}",
-            manifest.display()
-        )));
-    }
-    let source = fs::read_to_string(manifest)
-        .map_err(|error| fail(format!("Could not read {}: {error}", manifest.display())))?;
-    let assets = parse_asset_list(&source, AssetContext::Shipped)?;
-    apply_assets_with(
+    fetch_selected_project_assets(
         project,
-        None,
-        &assets,
+        &load_project_assets(Some(manifest))?,
         false,
-        &HostTransport,
-        &|_| Ok(false),
         report,
     )
 }
