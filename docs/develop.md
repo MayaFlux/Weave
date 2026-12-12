@@ -45,7 +45,7 @@ cargo test --locked --test windows_driver_advisory
 Remove-Item Env:WEAVE_TEST_EXECUTABLE
 ```
 
-The tests use controlled driver records. When updating the policy in `resources/templates/scripts/windows/graphics-driver-rules.json`, use Windows driver version numbers, retain vendor source links, and leave unverified minimums unset. Installation and generated validation scripts share this policy.
+The tests use controlled Windows driver records. Installation and generated validation scripts share the policy in `resources/templates/scripts/windows/graphics-driver-rules.json`. Update advice requires an unambiguous single-adapter inventory. Use Windows driver version numbers, retain vendor source links, and leave a minimum unset when the vendor ships separate branches without a shared cutoff. Setup reads Windows driver records before installing dependencies. Project validation can look for Vulkan Info in the configured SDK's `Bin` directory or on PATH.
 
 ### macOS
 

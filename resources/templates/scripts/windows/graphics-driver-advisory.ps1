@@ -10,42 +10,47 @@ function Get-WeaveGraphicsDriverAdvisories {
     if (-not $PSBoundParameters.ContainsKey('Drivers')) {
         $Drivers = @(Get-CimInstance Win32_PnPSignedDriver -Filter "DeviceClass = 'DISPLAY'" -OperationTimeoutSec 10 -ErrorAction Stop)
     }
-    $rules = Get-WeaveGraphicsDriverRules
-    $seen = @{}
-    foreach ($driver in $Drivers) {
-        $provider = ([string]$driver.DriverProviderName).Trim()
-        $rule = $rules.vendors | Where-Object { $provider -match $_.providerPattern } | Select-Object -First 1
-        if (-not $rule) { continue }
-        $raw = ([string]$driver.DriverVersion).Trim()
-        $key = "$($rule.name):$raw"
-        if ($seen.ContainsKey($key)) { continue }
-        $seen[$key] = $true
-        $version = $null
-        $kind = 'unknown'
-        if ($raw -notmatch '^\d+\.\d+\.\d+\.\d+$' -or -not [version]::TryParse($raw, [ref]$version)) {
-            $message = "The installed $($rule.name) graphics driver version could not be read. Check for the latest available driver."
+    if (-not $Drivers.Count) { return }
+    $driver = $Drivers[0]
+    # Windows driver records cannot tell us which adapter MayaFlux will select.
+    # Treat matching records for the same device as one, and skip ambiguous inventories.
+    if ($Drivers.Count -gt 1) {
+        foreach ($other in $Drivers) {
+            if ([string]::IsNullOrWhiteSpace($driver.DeviceID) -or
+                $other.DeviceID -ne $driver.DeviceID -or
+                $other.DriverProviderName -ne $driver.DriverProviderName -or
+                $other.DriverVersion -ne $driver.DriverVersion) { return }
         }
-        elseif (-not $rule.minimumWindowsVersion) {
-            $message = "$($rule.name) graphics driver $raw is installed. An automatic age comparison is not available for this driver provider. Check for the latest available driver."
-        }
-        elseif ($version -lt [version]$rule.minimumWindowsVersion) {
-            $kind = 'outdated'
-            $message = "Your $($rule.name) graphics driver is older than the MayaFlux driver baseline. Installed: $raw. Baseline: $($rule.minimumWindowsVersion) ($($rule.release)). Install the latest driver available for your system."
-        }
-        else { continue }
-        [pscustomobject]@{ Vendor = $rule.name; Kind = $kind; Message = $message; Url = $rule.downloadUrl }
     }
+    $rules = Get-WeaveGraphicsDriverRules
+    $provider = ([string]$driver.DriverProviderName).Trim()
+    $rule = $rules.vendors | Where-Object { $provider -match $_.providerPattern } | Select-Object -First 1
+    if (-not $rule) { return }
+    $raw = ([string]$driver.DriverVersion).Trim()
+    $version = $null
+    $kind = 'unknown'
+    if ($raw -notmatch '^\d+\.\d+\.\d+\.\d+$' -or -not [version]::TryParse($raw, [ref]$version)) {
+        $message = "The installed $($rule.name) graphics driver version could not be read."
+    }
+    elseif (-not $rule.minimumWindowsVersion) {
+        $message = "$($rule.name) graphics driver $raw is installed. This driver has no verified version cutoff in Weave."
+    }
+    elseif ($version -lt [version]$rule.minimumWindowsVersion) {
+        $kind = 'outdated'
+        $message = "Your $($rule.name) graphics driver is older than the MayaFlux driver baseline. Installed: $raw. Baseline: $($rule.minimumWindowsVersion) ($($rule.release)). Install the latest driver available for your system."
+    }
+    else { return }
+    [pscustomobject]@{ Vendor = $rule.name; Kind = $kind; Message = $message; Url = $rule.downloadUrl }
 }
 
 function Write-GraphicsDriverAdvisory {
-    Write-Host "`nGraphics driver update advice"
     try {
         $notices = @(Get-WeaveGraphicsDriverAdvisories)
+        if ($notices.Count) { Write-Host "`nGraphics driver advice" }
         foreach ($notice in $notices) {
             $status = if ($notice.Kind -eq 'outdated') { 'WARN' } else { 'INFO' }
             Write-ValidationResult $status $notice.Message $notice.Url
         }
-        if ($notices.Count -eq 0) { Write-Host 'No outdated graphics drivers were identified by the installed-driver version check.' }
     }
-    catch { Write-ValidationResult 'WARN' 'Installed graphics driver versions could not be checked.' 'Check your graphics driver provider for updates, then run validation again.' }
+    catch { Write-ValidationResult 'WARN' 'Installed graphics driver versions could not be checked.' 'Include the Graphics section when reporting a graphics problem.' }
 }

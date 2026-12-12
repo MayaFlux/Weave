@@ -35,7 +35,7 @@ To update MayaFlux, run installation again for your chosen stream. Development i
 
 Installation uses winget on Windows, Homebrew on macOS, and your distribution's package manager on supported Linux distributions. Follow any authorization prompts and restart your terminal or Windows if requested. Weave asks before replacing another MayaFlux edition. If installation fails, review the reported error and retry; project operations remain available.
 
-On Windows, setup and project validation also check installed graphics driver versions. Driver update advice includes download links and remains visible when installation finishes or fails. It does not block installation or cause validation to fail.
+On Windows, setup and project validation offer driver update advice when the Windows inventory identifies a single graphics adapter and Weave has a verified version cutoff. Advice includes a download link, remains visible when installation finishes or fails, and does not block setup or validation. Project validation lists installed adapters and driver versions in its Graphics section. For an existing project, use **Refresh Project Files** to update its copy of `validate.ps1`.
 
 ## Create a project
 

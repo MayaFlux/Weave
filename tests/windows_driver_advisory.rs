@@ -48,54 +48,52 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn bundled_advisory_checks_all_vendors_and_numeric_version_boundaries_without_querying_devices() {
+fn bundled_advisory_warns_only_for_one_adapter_with_a_known_driver_baseline() {
     let fixture = Fixture::new();
     let result = fixture.run(
         r#"
 function Get-CimInstance { throw 'A supplied inventory must not query the host' }
-$drivers = @(
-    @{ DriverProviderName='NVIDIA'; DriverVersion='32.0.15.7215'; InfName='old.inf' },
-    @{ DriverProviderName='NVIDIA'; DriverVersion='32.0.15.7215'; InfName='duplicate.inf' },
-    @{ DriverProviderName='NVIDIA'; DriverVersion='32.0.15.7216' },
-    @{ DriverProviderName='NVIDIA'; DriverVersion='32.0.15.9000' },
-    @{ DriverProviderName='Advanced Micro Devices, Inc.'; DriverVersion='32.0.22029.1018' },
-    @{ DriverProviderName='Advanced Micro Devices, Inc.'; DriverVersion='32.0.22029.1019' },
-    @{ DriverProviderName='Advanced Micro Devices, Inc.'; DriverVersion='32.0.21045.20006' },
-    @{ DriverProviderName='Intel Corporation'; DriverVersion='32.0.101.9000' },
-    @{ DriverProviderName='NVIDIA'; DriverVersion='invalid' },
-    @{ DriverProviderName='Microsoft'; DriverVersion='1.0.0.0' }
-)
-ConvertTo-Json -InputObject @(Get-WeaveGraphicsDriverAdvisories -Drivers $drivers) -Compress
+$oldNvidia = @{ DeviceID='PCI\VEN_10DE&DEV_0001\1'; DriverProviderName='NVIDIA'; DriverVersion='32.0.15.7215' }
+$currentNvidia = @{ DeviceID=$oldNvidia.DeviceID; DriverProviderName='NVIDIA'; DriverVersion='32.0.15.7216' }
+$amd = @{ DeviceID='PCI\VEN_1002&DEV_0002\2'; DriverProviderName='Advanced Micro Devices, Inc.'; DriverVersion='32.0.21045.20006' }
+$intel = @{ DeviceID='PCI\VEN_8086&DEV_0003\3'; DriverProviderName='Intel Corporation'; DriverVersion='32.0.101.9000' }
+$unidentified = @{ DriverProviderName='Microsoft'; DriverVersion='1.0.0.0' }
+$secondNvidia = @{ DeviceID='PCI\VEN_10DE&DEV_0001\2'; DriverProviderName='NVIDIA'; DriverVersion=$oldNvidia.DriverVersion }
+
+foreach ($inventory in @(
+    @{ Label='AMD integrated and NVIDIA discrete'; Drivers=@($amd,$currentNvidia) },
+    @{ Label='NVIDIA discrete below cutoff and AMD integrated'; Drivers=@($oldNvidia,$amd) },
+    @{ Label='AMD discrete and Intel integrated'; Drivers=@($intel,$amd) },
+    @{ Label='two NVIDIA devices with the same driver'; Drivers=@($oldNvidia,$secondNvidia) },
+    @{ Label='unidentified second adapter'; Drivers=@($oldNvidia,$unidentified) },
+    @{ Label='conflicting driver records'; Drivers=@($oldNvidia,$currentNvidia) }
+)) {
+    if (@(Get-WeaveGraphicsDriverAdvisories -Drivers $inventory.Drivers | Where-Object Kind -eq outdated).Count) {
+        throw "Ambiguous adapter inventory produced an update warning: $($inventory.Label)"
+    }
+}
+
+$notice = @(Get-WeaveGraphicsDriverAdvisories -Drivers @($oldNvidia,$oldNvidia))
+if ($notice.Count -ne 1 -or $notice[0].Kind -ne 'outdated' -or
+    $notice[0].Message -notmatch '32\.0\.15\.7215' -or $notice[0].Url -ne 'https://www.nvidia.com/en-us/drivers/') {
+    throw 'Expected one NVIDIA update warning with the installed version and download link.'
+}
+if (@(Get-WeaveGraphicsDriverAdvisories -Drivers @($currentNvidia)).Count) {
+    throw 'The NVIDIA baseline version produced an advisory.'
+}
+foreach ($driver in @($amd,$intel)) {
+    $notice = @(Get-WeaveGraphicsDriverAdvisories -Drivers @($driver))
+    if ($notice.Count -ne 1 -or $notice[0].Kind -ne 'unknown' -or
+        -not $notice[0].Message.Contains($driver.DriverVersion)) {
+        throw "Expected driver version information for $($driver.DriverProviderName)."
+    }
+}
 "#,
     );
     assert!(
         result.status.success(),
         "{}",
         String::from_utf8_lossy(&result.stderr)
-    );
-    let notices: Vec<serde_json::Value> = serde_json::from_slice(&result.stdout).unwrap();
-    let old: Vec<_> = notices.iter().filter(|n| n["Kind"] == "outdated").collect();
-    assert_eq!(old.len(), 3, "{notices:?}");
-    assert!(old.iter().any(
-        |n| n["Vendor"] == "NVIDIA" && n["Message"].as_str().unwrap().contains("32.0.15.7215")
-    ));
-    assert!(old.iter().any(
-        |n| n["Vendor"] == "AMD" && n["Message"].as_str().unwrap().contains("32.0.21045.20006")
-    ));
-    assert!(
-        notices
-            .iter()
-            .any(|n| n["Vendor"] == "Intel" && n["Kind"] == "unknown")
-    );
-    assert!(
-        notices
-            .iter()
-            .any(|n| n["Vendor"] == "NVIDIA" && n["Kind"] == "unknown")
-    );
-    assert!(
-        notices
-            .iter()
-            .all(|n| n["Url"].as_str().unwrap().starts_with("https://"))
     );
 }
 

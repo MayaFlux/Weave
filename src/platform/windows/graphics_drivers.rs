@@ -6,6 +6,7 @@ use std::{sync::atomic::AtomicBool, time::Duration};
 #[serde(rename_all = "PascalCase")]
 struct Notice {
     vendor: String,
+    kind: String,
     message: String,
     url: String,
 }
@@ -39,6 +40,7 @@ fn check_with_command(
             .map_err(|_| "The installed-driver inventory returned unreadable data.".to_owned())?;
         Ok(notices
             .into_iter()
+            .filter(|notice| notice.kind == "outdated")
             .map(|notice| Advisory {
                 vendor: notice.vendor,
                 message: notice.message,
@@ -48,7 +50,7 @@ fn check_with_command(
     };
     parse().unwrap_or_else(|_| vec![Advisory {
         vendor: "Graphics drivers".into(),
-        message: "Installed graphics driver versions could not be checked. Check your graphics driver provider for updates, then retry. This does not prevent installation or project operations.".into(),
+        message: "Installed graphics driver versions could not be checked. Project validation can collect graphics diagnostics.".into(),
         url: String::new(),
     }])
 }
@@ -74,6 +76,22 @@ ConvertTo-Json -InputObject @(Get-WeaveGraphicsDriverAdvisories) -Compress
         assert_eq!(notices[0].vendor, "NVIDIA");
         assert!(notices[0].message.contains("32.0.15.7215"));
         assert_eq!(notices[0].url, "https://www.nvidia.com/en-us/drivers/");
+    }
+
+    #[test]
+    fn inventory_adapter_leaves_informational_driver_records_out_of_setup_advice() {
+        let script = format!(
+            r#"{}
+function Get-CimInstance {{ @{{DriverProviderName='Intel Corporation'; DriverVersion='32.0.101.9000'}} }}
+ConvertTo-Json -InputObject @(Get-WeaveGraphicsDriverAdvisories) -Compress
+"#,
+            crate::resources::WINDOWS_DRIVER_ADVISORY
+        );
+        let notices = check_with_command(
+            &mut super::super::process::powershell(&script),
+            &AtomicBool::new(false),
+        );
+        assert!(notices.is_empty());
     }
 
     #[test]
