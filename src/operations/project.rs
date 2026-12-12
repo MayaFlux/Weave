@@ -1,5 +1,6 @@
 //! Project creation and the templates used by project refresh.
 
+use super::assets::{Asset, fetch_project_assets, fetch_selected_project_assets};
 use super::project_options::AgentSkill;
 use crate::git::initialize_repository;
 use std::error::Error;
@@ -67,7 +68,16 @@ pub fn create_project(
     destination: &Path,
     options: ProjectOptions,
 ) -> Result<ProjectCreationResult, ProjectCreationError> {
-    create_project_with_shader_root(name, destination, options, None)
+    create_project_with_assets(name, destination, options, None)
+}
+
+pub fn create_project_with_assets(
+    name: &str,
+    destination: &Path,
+    options: ProjectOptions,
+    selected: Option<&[Asset]>,
+) -> Result<ProjectCreationResult, ProjectCreationError> {
+    create_project_with_shader_root(name, destination, options, None, selected)
 }
 
 fn create_project_with_shader_root(
@@ -75,6 +85,7 @@ fn create_project_with_shader_root(
     destination: &Path,
     options: ProjectOptions,
     shader_root: Option<&Path>,
+    selected: Option<&[Asset]>,
 ) -> Result<ProjectCreationResult, ProjectCreationError> {
     validate_name(name)?;
     let destination = resolve_destination(destination)?;
@@ -116,17 +127,22 @@ fn create_project_with_shader_root(
     }
 
     let git_warning = initialize_repository(&project_path, "project");
-    let asset_warning = if options.fetch_assets {
-        match crate::operations::assets::fetch_project_assets(&project_path, &mut |_| {}) {
-            Ok(_) => None,
-            Err(error) => Some(format!(
-                "Asset fetch failed: {error}. The project remains at {}. Retry in Manage Project.",
-                project_path.display()
-            )),
+
+    let assets_result = match selected {
+        Some(assets) if !assets.is_empty() => {
+            fetch_selected_project_assets(&project_path, assets, true, &mut |_| {}).map(|_| ())
         }
-    } else {
-        None
+        None if options.fetch_assets => {
+            fetch_project_assets(&project_path, &mut |_| {}).map(|_| ())
+        }
+        _ => Ok(()),
     };
+    let asset_warning = assets_result.err().map(|error| {
+        format!(
+            "Asset fetch failed: {error}. The project remains at {}. Retry in Manage Project.",
+            project_path.display()
+        )
+    });
     Ok(ProjectCreationResult {
         path: project_path,
         git_warning,
@@ -680,6 +696,7 @@ mod tests {
                 ..ProjectOptions::default()
             },
             Some(&shader_root),
+            None,
         )
         .unwrap();
 
@@ -704,6 +721,7 @@ mod tests {
                 ..ProjectOptions::default()
             },
             Some(&shader_root),
+            None,
         )
         .unwrap_err();
 
@@ -731,6 +749,7 @@ mod tests {
                 ..ProjectOptions::default()
             },
             Some(&shader_root),
+            None,
         )
         .unwrap_err();
 
@@ -780,6 +799,7 @@ mod tests {
                 ..ProjectOptions::default()
             },
             Some(&shader_root),
+            None,
         )
         .unwrap_err();
 

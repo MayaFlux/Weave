@@ -70,7 +70,7 @@ fn selecting_a_new_project_discards_its_previous_refresh_preview() {
     assert!(state.refresh_preview().is_none());
 }
 
-struct HeadlessPlatform;
+pub(super) struct HeadlessPlatform;
 
 impl Platform for HeadlessPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {

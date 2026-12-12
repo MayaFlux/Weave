@@ -1,5 +1,6 @@
 //! Entry point for Weave's Slint desktop UI.
 
+mod asset_picker;
 mod controller;
 mod create;
 mod install;
@@ -30,10 +31,12 @@ pub fn run_gui() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let controller = GuiController::new(&window);
+    let assets = asset_picker::AssetPicker::default();
+    assets.register(&window);
     update::register(&window);
-    create::register(&window, &controller);
+    create::register(&window, &controller, &assets);
     install::register(&window, &controller);
-    manage::register(&window, &controller);
+    manage::register(&window, &controller, &assets);
     window.run()?;
     Ok(())
 }

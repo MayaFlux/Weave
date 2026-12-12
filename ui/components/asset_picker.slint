@@ -1,0 +1,125 @@
+import { Button, CheckBox, ComboBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
+import { WeaveTheme } from "../theme.slint";
+
+export struct AssetChoice {
+    id: string,
+    description: string,
+    size: string,
+    availability: string,
+    available: bool,
+    selected: bool,
+}
+
+export global AssetPickerState {
+    in property <[AssetChoice]> rows;
+    in property <[string]> tags: ["All tags"];
+    in-out property <string> filter_value: "All tags";
+    in property <string> status;
+    in property <string> summary: "0 selected";
+    in property <bool> has_selection;
+    in property <bool> has_available;
+    in property <bool> has_available_shown;
+
+    callback filter(string);
+    callback toggle(string, bool);
+    callback select_entries(bool);
+    callback clear_selection();
+}
+
+export component AssetPickerPanel inherits VerticalBox {
+    in property <bool> busy;
+    in property <bool> allow_select_all: false;
+    spacing: 8px;
+
+    HorizontalBox {
+        spacing: 8px;
+        ComboBox {
+            accessible-label: "Filter assets by tag";
+            model: AssetPickerState.tags;
+            current-value <=> AssetPickerState.filter_value;
+            enabled: !root.busy && AssetPickerState.tags.length > 1;
+            horizontal-stretch: 1;
+            selected(tag) => {
+                AssetPickerState.filter(tag);
+            }
+        }
+        Button {
+            text: "Select all shown";
+            enabled: !root.busy && AssetPickerState.has_available_shown;
+            clicked => { AssetPickerState.select_entries(true); }
+        }
+        if root.allow_select_all: Button {
+            text: "Select all";
+            enabled: !root.busy && AssetPickerState.has_available;
+            clicked => { AssetPickerState.select_entries(false); }
+        }
+        Button {
+            text: "Clear";
+            enabled: !root.busy && AssetPickerState.has_selection;
+            clicked => { AssetPickerState.clear_selection(); }
+        }
+    }
+
+    Text {
+        text: AssetPickerState.summary;
+        color: WeaveTheme.text-primary;
+        font-size: WeaveTheme.font-caption;
+        font-weight: 650;
+        preferred-width: 0px;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+
+    if !AssetPickerState.status.is-empty: Text {
+        text: AssetPickerState.status;
+        color: WeaveTheme.text-secondary;
+        font-size: WeaveTheme.font-description;
+        preferred-width: 0px;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+    }
+
+    if AssetPickerState.rows.length > 0: ScrollView {
+        min-height: self.preferred-height;
+        preferred-height: min(220px, asset_rows.preferred-height + 4px);
+        vertical-stretch: 0;
+        content-height: asset_rows.preferred-height;
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+
+        asset_rows := VerticalBox {
+            width: parent.width;
+            height: self.preferred-height;
+            padding: 4px;
+            spacing: 10px;
+
+            for row in AssetPickerState.rows: VerticalBox {
+                property <bool> selected_in_model: row.selected;
+                changed selected_in_model => { checkbox.checked = self.selected_in_model; }
+                spacing: 1px;
+                checkbox := CheckBox {
+                    text: row.id;
+                    checked: row.selected;
+                    enabled: !root.busy && row.available;
+                    toggled => { AssetPickerState.toggle(row.id, self.checked); }
+                }
+                Text {
+                    text: row.description;
+                    color: WeaveTheme.text-primary;
+                    font-size: WeaveTheme.font-description;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: row.size + " · " + row.availability;
+                    color: WeaveTheme.text-secondary;
+                    font-size: WeaveTheme.font-description;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

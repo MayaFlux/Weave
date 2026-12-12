@@ -234,6 +234,100 @@ fn cli_agent_skill_rejects_unknown_agent_before_creating_a_project() {
     assert!(!temporary.0.join("Typo").exists());
 }
 
+fn write_tagged_project_assets(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let asset = |id: &str| {
+        let target = format!("{id}/LICENSE");
+        serde_json::json!({
+            "id": id, "description": format!("{id} fixture"),
+            "source": {"kind": "url", "url": "https://example.invalid/LICENSE"},
+            "files": [{"to": target, "size_bytes": 5,
+                "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}],
+            "license": {"spdx": "MIT", "notice": target}
+        })
+    };
+    let mut first = asset("voice");
+    first["tags"] = serde_json::json!(["audio", "speech"]);
+    let second = asset("untagged");
+    fs::write(
+        path,
+        serde_json::json!({"schema_version": 1, "assets": [first, second]}).to_string(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn cli_lists_project_assets_by_tag_without_fetching() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let prefix = temporary.0.join("MayaFlux");
+    write_tagged_project_assets(&prefix.join("share/MayaFlux/assets/assets.json"));
+    let list = |extra: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+            .args(["manage", project.to_str().unwrap(), "--list-assets"])
+            .args(extra)
+            .env("MAYAFLUX_ROOT", &prefix)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let all = list(&[]);
+    assert!(all.contains("voice"));
+    assert!(all.contains("untagged"));
+    let filtered = list(&["--tag", "speech"]);
+    assert!(filtered.contains("voice"));
+    assert!(!filtered.contains("untagged"));
+    assert!(list(&["--tag", "vision"]).is_empty());
+    assert!(!project.join("data/voice").exists());
+}
+
+#[test]
+fn cli_fetches_only_requested_assets_from_project_manifest() {
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let manifest = temporary.0.join("tested assets.json");
+    write_tagged_project_assets(&manifest);
+    let existing = project.join("data/voice/LICENSE");
+    fs::create_dir_all(existing.parent().unwrap()).unwrap();
+    fs::write(existing, "hello").unwrap();
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_weave"))
+            .args([
+                "manage",
+                project.to_str().unwrap(),
+                "--fetch-project-assets",
+                manifest.to_str().unwrap(),
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let selected = run(&["--asset", "voice", "--asset", "voice"]);
+    assert!(
+        selected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&selected.stderr)
+    );
+    let report = String::from_utf8(selected.stdout).unwrap();
+    assert_eq!(report.matches("voice").count(), 1);
+    assert!(!report.contains("untagged"));
+    assert!(!project.join("data/untagged").exists());
+
+    let unknown = run(&["--with-lila", "--asset", "missing"]);
+    assert!(!unknown.status.success());
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("Unknown asset"));
+    assert!(
+        !fs::read_to_string(project.join("cmake/mayaflux.cmake"))
+            .unwrap()
+            .contains("MayaFlux::MayaFluxHost")
+    );
+}
+
 #[test]
 fn cli_fetch_assets_uses_installed_manifest_for_new_and_manage() {
     let temporary = TestDirectory::new();

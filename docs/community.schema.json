@@ -332,6 +332,7 @@
         "id": { "$ref": "#/$defs/identifier" },
         "description": { "$ref": "#/$defs/description" },
         "platforms": { "$ref": "#/$defs/platforms" },
+        "tags": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/identifier" } },
         "optional": { "type": "boolean", "default": false },
         "root": { "$ref": "#/$defs/root" },
         "source": { "oneOf": [{ "$ref": "#/$defs/url_source" }, { "$ref": "#/$defs/git_source" }] },
@@ -369,6 +370,7 @@
         "id": { "$ref": "#/$defs/identifier" },
         "description": { "$ref": "#/$defs/description" },
         "platforms": { "$ref": "#/$defs/platforms" },
+        "tags": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/identifier" } },
         "optional": { "type": "boolean", "default": false },
         "root": { "$ref": "#/$defs/root" },
         "source": {

@@ -168,11 +168,7 @@ pub fn apply_assets_with(
     };
     let mut outcome = ApplyResult::default();
     for asset in assets {
-        if asset.platforms.as_ref().is_some_and(|platforms| {
-            !platforms
-                .iter()
-                .any(|platform| platform == std::env::consts::OS)
-        }) {
+        if !asset.available_on_host() {
             report(format!("{}: skipped on this platform", asset.id));
             continue;
         }

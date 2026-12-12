@@ -149,7 +149,7 @@ impl AssetTransport for FixtureServices {
     }
 }
 
-const REQUIRED_LICENSE_ASSET: &str = r#"{"schema_version":1,"name":"terrain_field","min_version":"0.6.0","assets":[{"id":"notice","description":"License notice","source":{"kind":"url","url":"https://example.org/LICENSE"},"files":[{"to":"licenses/LICENSE","sha256":"e5dcffe836b6ec8a58e492419b550e65fb8cbdc308503979e5dacb33ac7ea3b7","size_bytes":3}],"license":{"spdx":"MIT","notice":"licenses/LICENSE"}}]}"#;
+const REQUIRED_LICENSE_ASSET: &str = r#"{"schema_version":1,"name":"terrain_field","min_version":"0.6.0","assets":[{"id":"notice","description":"License notice","tags":["audio"],"source":{"kind":"url","url":"https://example.org/LICENSE"},"files":[{"to":"licenses/LICENSE","sha256":"e5dcffe836b6ec8a58e492419b550e65fb8cbdc308503979e5dacb33ac7ea3b7","size_bytes":3}],"license":{"spdx":"MIT","notice":"licenses/LICENSE"}}]}"#;
 
 #[test]
 fn failed_required_download_keeps_clone_for_retry() {

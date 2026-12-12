@@ -294,6 +294,8 @@ the module. A required transfer failure leaves a new module folder in place
 and stops registration; retry adding the module after addressing the cause.
 Applicable optional assets are fetched too, but their failure does not stop
 registration. `platforms` may limit an asset to `linux`, `macos`, or `windows`.
+Asset entries may include a list of unique `tags` as descriptive metadata.
+Module acquisition follows the asset declarations and platform requirements.
 
 ## Validation rules
 

@@ -6,7 +6,9 @@ use crate::operations::community::{
 };
 use crate::operations::community_modules;
 use crate::operations::install;
-use crate::operations::project::{ProjectCreationResult, ProjectOptions, create_project};
+use crate::operations::project::{
+    ProjectCreationResult, ProjectOptions, create_project_with_assets,
+};
 use crate::operations::project_options::{
     AgentSkill, ShaderConflictPolicy, apply_project_options, install_agent_skill,
 };
@@ -247,6 +249,7 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
     let mut name = None;
     let mut destination = None;
     let mut options = ProjectOptions::default();
+    let mut asset_ids = Vec::new();
 
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
@@ -256,6 +259,7 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
             "--no-vscode" => options.with_vscode = false,
             "--copy-shader-sources" => options.copy_shader_sources = true,
             "--fetch-assets" => options.fetch_assets = true,
+            "--asset" => asset_ids.push(arguments.next().ok_or("Missing ID for --asset")?.clone()),
             value if value.starts_with('-') => return Err(format!("Unknown option: {value}")),
             value if name.is_none() => name = Some(value),
             value if destination.is_none() => destination = Some(value),
@@ -270,7 +274,9 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
         Some(path) => Path::new(path).to_path_buf(),
         None => std::env::current_dir().map_err(|error| error.to_string())?,
     };
-    create_project(name, &destination, options).map_err(|error| error.to_string())
+    let selected = selected_assets(options.fetch_assets, None, &asset_ids)?;
+    create_project_with_assets(name, &destination, options, selected.as_deref())
+        .map_err(|error| error.to_string())
 }
 
 fn read_agent_skill(
@@ -288,6 +294,23 @@ fn read_agent_skill(
     Ok(())
 }
 
+fn selected_assets(
+    fetch_all: bool,
+    manifest: Option<&Path>,
+    ids: &[String],
+) -> Result<Option<Vec<assets::Asset>>, String> {
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    if fetch_all {
+        return Err("Choose --fetch-assets or individual --asset IDs.".to_owned());
+    }
+    let assets = assets::load_project_assets(manifest).map_err(|error| error.to_string())?;
+    assets::select_project_assets(assets, ids)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
 fn run_manage(arguments: &[String]) -> Result<(), String> {
     let Some(project_path) = arguments.first() else {
         return Err("Usage: Weave manage <project-dir> [module-name,...] [options]".to_owned());
@@ -297,6 +320,9 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     let mut with_lila = false;
     let mut copy_shader_sources = false;
     let mut fetch_assets = false;
+    let mut asset_ids = Vec::new();
+    let mut list_assets = false;
+    let mut asset_tag = None;
     let mut agent_skill = None;
     let mut project_asset_manifest = None;
     let mut replace_shader_conflicts = false;
@@ -322,6 +348,11 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
             "--with-agent-skill" => read_agent_skill(&mut agent_skill, arguments.next())?,
             "--copy-shader-sources" => copy_shader_sources = true,
             "--fetch-assets" => fetch_assets = true,
+            "--asset" => asset_ids.push(arguments.next().ok_or("Missing ID for --asset")?.clone()),
+            "--list-assets" => list_assets = true,
+            "--tag" => {
+                asset_tag = Some(arguments.next().ok_or("Missing value for --tag")?.as_str())
+            }
             "--fetch-project-assets" => {
                 project_asset_manifest = Some(
                     arguments
@@ -374,12 +405,62 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         return Err("Run-report options require --run-report.".to_owned());
     }
 
+    let manifest_path = project_asset_manifest.as_deref().map(Path::new);
+    if list_assets {
+        if !module_names.is_empty()
+            || with_lila
+            || copy_shader_sources
+            || fetch_assets
+            || !asset_ids.is_empty()
+            || agent_skill.is_some()
+            || validate
+            || run_report
+            || refresh_preview
+            || refresh_apply
+            || !refresh_skip.is_empty()
+            || replace_shader_conflicts
+        {
+            return Err(
+                "Run --list-assets separately from actions that change or run the project."
+                    .to_owned(),
+            );
+        }
+        let assets =
+            assets::load_project_assets(manifest_path).map_err(|error| error.to_string())?;
+        for asset in assets
+            .iter()
+            .filter(|asset| asset_tag.is_none_or(|tag| asset.tags.iter().any(|value| value == tag)))
+        {
+            let size = asset
+                .declared_size()
+                .map_or_else(|| "unknown size".to_owned(), |bytes| format!("{bytes} B"));
+            let availability = if asset.available_on_host() {
+                "available"
+            } else {
+                "unavailable"
+            };
+            println!(
+                "{}\t{}\t{}\t{}\t{}",
+                asset.id,
+                asset.description,
+                asset.tags.join(","),
+                size,
+                availability
+            );
+        }
+        return Ok(());
+    }
+    if asset_tag.is_some() {
+        return Err("--tag requires --list-assets.".to_owned());
+    }
+
     // Refresh has its own preview and apply flow, separate from the other actions.
     if refresh_preview || refresh_apply {
         if !module_names.is_empty()
             || with_lila
             || copy_shader_sources
             || fetch_assets
+            || !asset_ids.is_empty()
             || agent_skill.is_some()
             || project_asset_manifest.is_some()
             || validate
@@ -437,6 +518,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         && !with_lila
         && !copy_shader_sources
         && !fetch_assets
+        && asset_ids.is_empty()
         && agent_skill.is_none()
         && project_asset_manifest.is_none()
         && !validate
@@ -444,6 +526,8 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     {
         return Err("Usage: Weave manage <project-dir> [module-name,...] [options]".to_owned());
     }
+
+    let selected = selected_assets(fetch_assets, manifest_path, &asset_ids)?;
 
     if let Some(skill) = agent_skill {
         if install_agent_skill(Path::new(project_path), skill).map_err(|error| error.to_string())? {
@@ -477,12 +561,18 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     }
 
-    if let Some(manifest) = project_asset_manifest {
-        assets::fetch_project_assets_from_file(
+    if let Some(assets) = selected {
+        assets::fetch_selected_project_assets(
             Path::new(project_path),
-            Path::new(&manifest),
+            &assets,
+            manifest_path.is_none(),
             &mut |message| println!("{message}"),
         )
+        .map_err(|error| error.to_string())?;
+    } else if let Some(manifest) = manifest_path {
+        assets::fetch_project_assets_from_file(Path::new(project_path), manifest, &mut |message| {
+            println!("{message}")
+        })
         .map_err(|error| error.to_string())?;
     }
 
@@ -590,7 +680,7 @@ fn print_usage() {
 }
 
 fn usage_text() -> &'static str {
-    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-assets          Fetch assets from installed MayaFlux\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-assets          Fetch assets from installed MayaFlux\n  --fetch-project-assets <file> Fetch assets from a selected manifest\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
+    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --fetch-project-assets <file> Use a project asset manifest\n  --list-assets           List assets without fetching them\n  --tag <tag>             Show only assets with this tag in --list-assets\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
 }
 
 #[cfg(test)]
