@@ -4,13 +4,14 @@ use super::asset_picker::AssetPicker;
 use super::controller::GuiController;
 use super::state::OperationKind;
 use super::view::publish_result;
+use crate::filesystem::resolve_selected_directory;
 use crate::operations::community::{self, CommunityModuleOptions, create_community_module};
 use crate::operations::project::{
     self, ProjectCreationError, ProjectCreationResult, ProjectOptions, create_project_with_assets,
 };
 use crate::{AppScreen, MainWindow, ResultKind};
 use slint::ComponentHandle;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CreationField {
@@ -25,28 +26,24 @@ struct CreationFieldError {
     message: String,
 }
 
-/// Returns the first project field the user can correct before creation.
-fn project_form_error(name: &str, destination: &Path) -> Option<CreationFieldError> {
-    if let Err(error) = project::validate_name(name) {
-        return Some(CreationFieldError {
-            field: CreationField::ProjectName,
-            message: error.to_string(),
-        });
-    }
+/// Validates the form and resolves the selected folder for the creation worker.
+fn project_form_destination(name: &str, destination: &Path) -> Result<PathBuf, CreationFieldError> {
+    project::validate_name(name).map_err(|error| CreationFieldError {
+        field: CreationField::ProjectName,
+        message: error.to_string(),
+    })?;
 
     if destination.as_os_str().is_empty() {
-        return Some(CreationFieldError {
+        return Err(CreationFieldError {
             field: CreationField::Destination,
             message: "Choose a project destination.".to_owned(),
         });
     }
 
-    project::resolve_destination(destination)
-        .err()
-        .map(|error| CreationFieldError {
-            field: CreationField::Destination,
-            message: error.to_string(),
-        })
+    resolve_selected_directory(destination).map_err(|message| CreationFieldError {
+        field: CreationField::Destination,
+        message,
+    })
 }
 
 /// Returns the first module field the user can correct before creation.
@@ -138,22 +135,25 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: 
 
             let worker = creation.clone();
             std::thread::spawn(move || {
-                if let Some(error) = project_form_error(&name, Path::new(&destination)) {
-                    worker.complete(ticket.id, move |window| match error.field {
-                        CreationField::ProjectName => {
-                            window.set_project_name_error(error.message.into());
-                        }
-                        CreationField::Destination => {
-                            window.set_destination_error(error.message.into());
-                        }
-                        _ => unreachable!(),
-                    });
-                    return;
-                }
+                let destination = match project_form_destination(&name, Path::new(&destination)) {
+                    Ok(destination) => destination,
+                    Err(error) => {
+                        worker.complete(ticket.id, move |window| match error.field {
+                            CreationField::ProjectName => {
+                                window.set_project_name_error(error.message.into());
+                            }
+                            CreationField::Destination => {
+                                window.set_destination_error(error.message.into());
+                            }
+                            _ => unreachable!(),
+                        });
+                        return;
+                    }
+                };
 
                 let outcome = project_creation_outcome(create_project_with_assets(
                     &name,
-                    Path::new(&destination),
+                    &destination,
                     options,
                     Some(&selected),
                 ));
@@ -314,14 +314,16 @@ pub(super) fn default_gui_destination() -> std::path::PathBuf {
 
 #[cfg(test)]
 mod form_tests {
-    use super::{CreationField, community_form_error, project_form_error};
+    use super::{CreationField, community_form_error, project_form_destination};
     use std::path::Path;
 
     #[test]
     fn project_form_reports_invalid_name_and_destination() {
         let destination = std::env::temp_dir();
         assert_eq!(
-            project_form_error("bad name", &destination).map(|error| error.field),
+            project_form_destination("bad name", &destination)
+                .err()
+                .map(|error| error.field),
             Some(CreationField::ProjectName)
         );
 
@@ -330,10 +332,12 @@ mod form_tests {
             crate::filesystem::unique_id()
         ));
         assert_eq!(
-            project_form_error("GoodName", &missing).map(|error| error.field),
+            project_form_destination("GoodName", &missing)
+                .err()
+                .map(|error| error.field),
             Some(CreationField::Destination)
         );
-        assert!(project_form_error("GoodName", &destination).is_none());
+        assert!(project_form_destination("GoodName", &destination).is_ok());
     }
 
     #[test]

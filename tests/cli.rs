@@ -1695,23 +1695,187 @@ fn cli_rejects_existing_community_module_without_overwriting_user_files() {
     );
 }
 
+fn link_directory(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+
+    #[cfg(windows)]
+    {
+        let result = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "New-Item -ItemType Junction -Path $env:WEAVE_TEST_LINK -Target $env:WEAVE_TEST_TARGET -ErrorAction Stop | Out-Null",
+            ])
+            .env("WEAVE_TEST_LINK", link)
+            .env("WEAVE_TEST_TARGET", target)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+}
+
+#[test]
+fn cli_creates_and_manages_projects_through_directory_aliases() {
+    let temporary = TestDirectory::new();
+    let workspace = temporary.0.join("real workspace");
+    let projects = workspace.join("projects");
+    fs::create_dir_all(&projects).unwrap();
+    let workspace_alias = temporary.0.join("workspace alias");
+    link_directory(&workspace, &workspace_alias);
+
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_weave"))
+            .current_dir(&temporary.0)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let created = run(&["new", "LinkedDemo", "workspace alias/projects"]);
+    assert!(created.status.success(), "{created:?}");
+    let project = projects.join("LinkedDemo");
+    assert!(project.join("CMakeLists.txt").is_file());
+
+    let alias = temporary.0.join("project alias");
+    link_directory(&project, &alias);
+    link_directory(&temporary.0, &project.join("unrelated link"));
+
+    let managed = run(&["manage", "project alias", "--with-lila"]);
+    assert!(managed.status.success(), "{managed:?}");
+    assert!(
+        fs::read_to_string(project.join("cmake/mayaflux.cmake"))
+            .unwrap()
+            .contains("MayaFlux::MayaFluxHost")
+    );
+    let preview = run(&["manage", "workspace alias/projects/LinkedDemo", "--refresh"]);
+    assert!(preview.status.success(), "{preview:?}");
+    assert!(project.join("unrelated link").is_dir());
+}
+
+#[test]
+fn cli_rejects_linked_outputs_inside_an_aliased_project() {
+    let temporary = TestDirectory::new();
+    let created = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .current_dir(&temporary.0)
+        .args(["new", "LinkedDemo"])
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "{created:?}");
+    let project = temporary.0.join("LinkedDemo");
+    let alias = temporary.0.join("project alias");
+    link_directory(&project, &alias);
+    let outside = temporary.0.join("shared directory");
+    fs::create_dir(&outside).unwrap();
+    let sentinel = outside.join("keep.md");
+    fs::write(&sentinel, "outside content").unwrap();
+
+    let manage = |args: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+            .arg("manage")
+            .arg(&alias)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{result:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains("symbolic link"), "{error}");
+        error.into_owned()
+    };
+    let readme = project.join("README.md");
+    fs::write(&readme, "local content").unwrap();
+    link_directory(&outside, &project.join(".weave-refresh-backups"));
+    assert!(manage(&["--refresh-apply"]).contains(".weave-refresh-backups"));
+    assert_eq!(fs::read_to_string(readme).unwrap(), "local content");
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+
+    let manifest = temporary.0.join("assets.json");
+    write_tagged_project_assets(&manifest);
+    fs::rename(project.join("data"), temporary.0.join("original data")).unwrap();
+    link_directory(&outside, &project.join("data"));
+    // Matching contents would allow this asset to be accepted without an HTTP request.
+    let asset = outside.join("voice/LICENSE");
+    fs::create_dir(asset.parent().unwrap()).unwrap();
+    fs::write(&asset, "hello").unwrap();
+    assert!(
+        manage(&[
+            "--fetch-project-assets",
+            manifest.to_str().unwrap(),
+            "--asset",
+            "voice"
+        ])
+        .contains("data")
+    );
+    assert_eq!(fs::read_to_string(asset).unwrap(), "hello");
+    assert_eq!(fs::read_to_string(sentinel).unwrap(), "outside content");
+}
+
 #[cfg(unix)]
 #[test]
-fn cli_rejects_symlinked_project_creation_destination() {
+fn cli_rejects_dangling_cyclic_and_file_aliases_and_preserves_linked_child_paths() {
     use std::os::unix::fs::symlink;
 
     let temporary = TestDirectory::new();
     let target = temporary.0.join("target");
-    let link = temporary.0.join("link");
     fs::create_dir(&target).unwrap();
-    symlink(&target, &link).unwrap();
+    let alias = temporary.0.join("target alias");
+    symlink(&target, &alias).unwrap();
+    let notes = temporary.0.join("notes.txt");
+    fs::write(&notes, "keep").unwrap();
+    symlink("missing", temporary.0.join("dangling")).unwrap();
+    symlink("cycle", temporary.0.join("cycle")).unwrap();
+    symlink(&notes, temporary.0.join("file alias")).unwrap();
+    symlink("absent", target.join("Occupied")).unwrap();
+
+    let run = |args: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+            .current_dir(&temporary.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{result:?}");
+        String::from_utf8(result.stderr).unwrap()
+    };
+    for bad_alias in ["dangling", "cycle", "file alias"] {
+        assert!(run(&["manage", bad_alias, "--refresh"]).contains(bad_alias));
+        assert!(run(&["new", "Demo", bad_alias]).contains(bad_alias));
+    }
+    assert!(run(&["new", "Occupied", "target alias"]).contains("symbolic link"));
+    assert_eq!(
+        fs::read_link(target.join("Occupied")).unwrap(),
+        Path::new("absent")
+    );
+    assert_eq!(fs::read_to_string(notes).unwrap(), "keep");
+    assert_eq!(fs::read_dir(target).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_rejects_a_linked_validation_script_inside_an_aliased_project() {
+    use std::os::unix::fs::symlink;
+
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let alias = temporary.0.join("project alias");
+    link_directory(&project, &alias);
+    let outside = temporary.0.join("validate.sh");
+    fs::write(
+        &outside,
+        "printf '%s\n' 'outside script ran'
+",
+    )
+    .unwrap();
+    symlink(&outside, project.join("validate.sh")).unwrap();
+
     let result = Command::new(env!("CARGO_BIN_EXE_weave"))
-        .args(["new", "Demo", link.to_str().unwrap()])
+        .arg("manage")
+        .arg(alias)
+        .arg("--validate")
         .output()
         .unwrap();
-    assert!(!result.status.success());
+    assert!(!result.status.success(), "{result:?}");
     assert!(String::from_utf8_lossy(&result.stderr).contains("symbolic link"));
-    assert!(fs::read_dir(target).unwrap().next().is_none());
+    assert!(!String::from_utf8_lossy(&result.stdout).contains("outside script ran"));
 }
 
 #[test]
@@ -1798,7 +1962,11 @@ esac
     );
 
     fs::write(&page, "# Revised foundations").unwrap();
-    let manage = run(&["manage", "DocsDemo", "--fetch-docs"]);
+    link_directory(
+        &temporary.0.join("DocsDemo"),
+        &temporary.0.join("Docs alias"),
+    );
+    let manage = run(&["manage", "Docs alias", "--fetch-docs"]);
     assert!(manage.status.success(), "{manage:?}");
     assert_eq!(
         fs::read_to_string(docs.join("website/foundations/index.md")).unwrap(),

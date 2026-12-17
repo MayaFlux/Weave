@@ -2,9 +2,10 @@
 
 use super::state::{GuiState, OperationKind, OperationTicket};
 use crate::MainWindow;
+use crate::filesystem::resolve_selected_directory;
 use crate::operations::project_refresh::RefreshPreview;
 use slint::ComponentHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// Owns GUI state and a weak window handle shared by callback groups.
@@ -65,9 +66,11 @@ impl GuiController {
         });
     }
 
-    /// Sets the project used by every Manage Project action.
-    pub fn select_project(&self, project: PathBuf) {
-        self.state.lock().unwrap().select_project(project);
+    /// Resolves the selected project once for all actions until the next selection.
+    pub fn select_project(&self, path: &Path) -> Result<PathBuf, String> {
+        let project = resolve_selected_directory(path)?;
+        self.state.lock().unwrap().select_project(project.clone());
+        Ok(project)
     }
 
     pub fn selected_project(&self) -> Option<PathBuf> {

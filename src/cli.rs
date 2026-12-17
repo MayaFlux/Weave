@@ -1,5 +1,6 @@
 //! Standalone command-line entry point for Weave operations.
 
+use crate::filesystem::resolve_selected_directory;
 use crate::operations::assets;
 use crate::operations::community::{
     CommunityCreationResult, CommunityModuleOptions, create_community_module,
@@ -7,7 +8,7 @@ use crate::operations::community::{
 use crate::operations::community_modules;
 use crate::operations::install;
 use crate::operations::project::{
-    ProjectCreationResult, ProjectOptions, create_project_with_assets,
+    ProjectCreationResult, ProjectOptions, create_project_with_assets, validate_name,
 };
 use crate::operations::project_docs::fetch_project_docs;
 use crate::operations::project_options::{
@@ -299,6 +300,8 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
         None => std::env::current_dir().map_err(|error| error.to_string())?,
     };
     let selected = selected_assets(options.fetch_assets, None, &asset_ids)?;
+    validate_name(name).map_err(|error| error.to_string())?;
+    let destination = resolve_selected_directory(&destination)?;
     create_project_with_assets(name, &destination, options, selected.as_deref())
         .map_err(|error| error.to_string())
 }
@@ -336,7 +339,7 @@ fn selected_assets(
 }
 
 fn run_manage(arguments: &[String]) -> Result<(), String> {
-    let Some(project_path) = arguments.first() else {
+    let Some(project_path) = arguments.first().map(Path::new) else {
         return Err("Usage: Weave manage <project-dir> [module-name,...] [options]".to_owned());
     };
 
@@ -500,7 +503,8 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         if !refresh_apply && !refresh_skip.is_empty() {
             return Err("--refresh-skip requires --refresh-apply.".to_owned());
         }
-        let preview = project_refresh::preview(Path::new(project_path))?;
+        let project = resolve_selected_directory(project_path)?;
+        let preview = project_refresh::preview(&project)?;
         if preview.files.is_empty() {
             println!("All refreshable project files match the current Weave templates.");
             return Ok(());
@@ -557,9 +561,10 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     }
 
     let selected = selected_assets(fetch_assets, manifest_path, &asset_ids)?;
+    let project = resolve_selected_directory(project_path)?;
 
     if let Some(skill) = agent_skill {
-        if install_agent_skill(Path::new(project_path), skill).map_err(|error| error.to_string())? {
+        if install_agent_skill(&project, skill).map_err(|error| error.to_string())? {
             println!("Installed the MayaFlux Weave agent skill.");
         } else {
             println!("The MayaFlux Weave agent skill is already installed.");
@@ -568,7 +573,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
 
     if with_lila || copy_shader_sources {
         for message in apply_project_options(
-            Path::new(project_path),
+            &project,
             with_lila,
             copy_shader_sources,
             if replace_shader_conflicts {
@@ -584,22 +589,20 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     }
 
     if fetch_assets {
-        assets::fetch_project_assets(Path::new(project_path), &mut |message| {
-            println!("{message}")
-        })
-        .map_err(|error| error.to_string())?;
+        assets::fetch_project_assets(&project, &mut |message| println!("{message}"))
+            .map_err(|error| error.to_string())?;
     }
 
     if let Some(assets) = selected {
         assets::fetch_selected_project_assets(
-            Path::new(project_path),
+            &project,
             &assets,
             manifest_path.is_none(),
             &mut |message| println!("{message}"),
         )
         .map_err(|error| error.to_string())?;
     } else if let Some(manifest) = manifest_path {
-        assets::fetch_project_assets_from_file(Path::new(project_path), manifest, &mut |message| {
+        assets::fetch_project_assets_from_file(&project, manifest, &mut |message| {
             println!("{message}")
         })
         .map_err(|error| error.to_string())?;
@@ -607,7 +610,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
 
     if !module_names.is_empty() {
         community_modules::add_to_project(
-            Path::new(project_path),
+            &project,
             &module_names,
             confirm_community_url,
             |message| println!("{message}"),
@@ -617,10 +620,8 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
 
     if validate {
         let cancellation = std::sync::atomic::AtomicBool::new(false);
-        let result = validate_project(Path::new(project_path), &cancellation, &|line| {
-            println!("{line}")
-        })
-        .map_err(|error| format!("Project validation could not run: {error}"))?;
+        let result = validate_project(&project, &cancellation, &|line| println!("{line}"))
+            .map_err(|error| format!("Project validation could not run: {error}"))?;
         if result.findings {
             return Err("Project validation completed with findings. Review the [FIX] entries above, then run `Weave manage <project-dir> --validate` again.".to_owned());
         }
@@ -628,13 +629,9 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
 
     if run_report {
         let cancellation = std::sync::atomic::AtomicBool::new(false);
-        let result = run_project_report(
-            Path::new(project_path),
-            &report_options,
-            None,
-            &cancellation,
-            &|line| println!("{line}"),
-        )
+        let result = run_project_report(&project, &report_options, None, &cancellation, &|line| {
+            println!("{line}")
+        })
         .map_err(|error| format!("Run & Report could not start: {error}"))?;
         if result.application_exit_code != 0 {
             return Err(format!(
@@ -650,7 +647,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     }
 
     if fetch_docs {
-        let report = fetch_project_docs(Path::new(project_path))?;
+        let report = fetch_project_docs(&project)?;
         println!("{}", report.message());
         if !report.complete() {
             return Err("Documentation fetch was incomplete. Review the source results and retry --fetch-docs.".to_owned());

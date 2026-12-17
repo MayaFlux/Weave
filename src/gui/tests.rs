@@ -211,3 +211,36 @@ fn asset_browser_scroll_keeps_the_header_and_actions_in_place() {
         assert_eq!(before[stride * 710..], after[stride * 710..]);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn managed_project_stays_resolved_until_the_user_selects_another_folder() {
+    use super::controller::GuiController;
+    use crate::operations::project_refresh::preview;
+    use std::{fs, os::unix::fs::symlink};
+
+    set_platform(Box::new(HeadlessPlatform)).unwrap();
+    let window = MainWindow::new().unwrap();
+    let controller = GuiController::new(&window);
+    let temporary = crate::filesystem::Temporary::create().unwrap();
+    let first = temporary.0.join("first project");
+    let second = temporary.0.join("second project");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+
+    let alias = temporary.0.join("project alias");
+    symlink(&first, &alias).unwrap();
+    let selected = controller.select_project(&alias).unwrap();
+    assert_eq!(selected, first.canonicalize().unwrap());
+    fs::remove_file(&alias).unwrap();
+    symlink(&second, &alias).unwrap();
+    assert_eq!(controller.selected_project(), Some(selected.clone()));
+
+    fs::rename(&first, temporary.0.join("moved first")).unwrap();
+    symlink(&second, &first).unwrap();
+    assert!(preview(&selected).unwrap_err().contains("symbolic link"));
+
+    let reselected = controller.select_project(&alias).unwrap();
+    assert_eq!(reselected, second.canonicalize().unwrap());
+    assert_eq!(controller.selected_project(), Some(reselected));
+}

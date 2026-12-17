@@ -120,15 +120,17 @@ if ($script:validationIssues -ne 0 -or $script:validationWarnings -ne 1) {
     }
     Get-Content -Raw -LiteralPath (Join-Path $modules 'package_smoke/community.json') | ConvertFrom-Json | Out-Null
 
-    # Junction ancestors must be rejected before any operation writes through them.
+    # Check installed SDK aliases and explicitly selected project folders.
     $junctionTarget = Join-Path $work 'junction target'
     $junctionParent = Join-Path $work 'junction parent'
     New-Item -ItemType Directory -Path (Join-Path $junctionTarget 'project output') -Force | Out-Null
     New-Item -ItemType Junction -Path $junctionParent -Target $junctionTarget | Out-Null
 
-    $linkedProjectOutput = Invoke-PackagedCli @('new','LinkedAncestorRejected',(Join-Path $junctionParent 'project output')) $false
-    if ($linkedProjectOutput -notmatch 'reparse point') { throw "Project creation did not report the linked ancestor: $linkedProjectOutput" }
-    if (Test-Path -LiteralPath (Join-Path $junctionTarget 'project output/LinkedAncestorRejected')) { throw 'Project creation wrote through a junction ancestor.' }
+    Invoke-PackagedCli @('new','LinkedProject',(Join-Path $junctionParent 'project output')) | Write-Host
+    $linkedProject = Join-Path $junctionTarget 'project output/LinkedProject'
+    if (!(Test-Path -LiteralPath (Join-Path $linkedProject 'CMakeLists.txt') -PathType Leaf)) {
+        throw 'Project creation through a junction did not populate the selected target.'
+    }
 
     $linkedCommunityDestination = Join-Path $junctionParent 'community output'
     $linkedCommunityOutput = Invoke-PackagedCli @('community','linked_module',$linkedCommunityDestination) $false
@@ -141,12 +143,14 @@ if ($script:validationIssues -ne 0 -or $script:validationWarnings -ne 1) {
     Set-Content -LiteralPath (Join-Path $shaderRoot 'test.frag') -Value 'shader fixture' -NoNewline
     $env:WEAVE_TEST_MAYAFLUX_ROOT = Join-Path $junctionParent 'mayaflux'
     try {
-        $linkedShaderOutput = Invoke-PackagedCli @('new','ShaderAncestorRejected',$projects,'--copy-shader-sources') $false
+        Invoke-PackagedCli @('new','LinkedSdkShaders',$projects,'--copy-shader-sources') | Write-Host
     } finally {
         Remove-Item Env:WEAVE_TEST_MAYAFLUX_ROOT -ErrorAction SilentlyContinue
     }
-    if ($linkedShaderOutput -notmatch 'reparse point') { throw "Shader copying did not report the linked ancestor: $linkedShaderOutput" }
-    if (Test-Path -LiteralPath (Join-Path $projects 'ShaderAncestorRejected')) { throw 'Project creation copied shaders through a junction ancestor.' }
+    $aliasedSdkShader = Join-Path $projects 'LinkedSdkShaders/data/shaders/test.frag'
+    if ((Get-Content -Raw -LiteralPath $aliasedSdkShader) -cne 'shader fixture') {
+        throw 'Project creation did not copy the shader from the linked SDK.'
+    }
 
     $plainMayaFluxRoot = Join-Path $work 'plain mayaflux root'
     $nestedShaderRoot = Join-Path $plainMayaFluxRoot 'share/MayaFlux/src/shaders'
@@ -164,9 +168,23 @@ if ($script:validationIssues -ne 0 -or $script:validationWarnings -ne 1) {
     if (Test-Path -LiteralPath (Join-Path $projects 'ShaderDescendantRejected')) { throw 'Project creation copied shaders through a junction descendant.' }
 
     $projectAlias = Join-Path $work 'project alias'
-    New-Item -ItemType Junction -Path $projectAlias -Target $projects | Out-Null
-    $linkedManageOutput = Invoke-PackagedCli @('manage',(Join-Path $projectAlias 'PackageSmoke'),'package_smoke') $false
-    if ($linkedManageOutput -notmatch 'reparse point') { throw "Project management did not report the linked ancestor: $linkedManageOutput" }
+    New-Item -ItemType Junction -Path $projectAlias -Target $linkedProject | Out-Null
+    Invoke-PackagedCli @('manage',$projectAlias,'--with-lila') | Write-Host
+    $linkedCmake = Get-Content -Raw -LiteralPath (Join-Path $linkedProject 'cmake/mayaflux.cmake')
+    if (!$linkedCmake.Contains('MayaFlux::MayaFluxHost')) {
+        throw 'Manage Project through a junction did not update the selected target.'
+    }
+
+    $externalSkills = Join-Path $work 'external agent files'
+    New-Item -ItemType Directory -Path $externalSkills | Out-Null
+    New-Item -ItemType Junction -Path (Join-Path $linkedProject '.agents') -Target $externalSkills | Out-Null
+    $linkedSkillOutput = Invoke-PackagedCli @('manage',$projectAlias,'--with-agent-skill','codex') $false
+    if ($linkedSkillOutput -notmatch 'reparse point.*[.]agents') {
+        throw "Agent skill installation did not report the linked destination: $linkedSkillOutput"
+    }
+    if (@(Get-ChildItem -LiteralPath $externalSkills -Force).Count -ne 0) {
+        throw 'Agent skill installation wrote through a junction inside the project.'
+    }
 
     $before = (Get-FileHash -LiteralPath (Join-Path $project 'CMakeLists.txt')).Hash
     Invoke-PackagedCli @('new','PackageSmoke',$projects) $false | Out-Null

@@ -39,7 +39,13 @@ fn register_selection(window: &MainWindow, controller: &GuiController, browser: 
             }
 
             if let Some(project) = rfd::FileDialog::new().pick_folder() {
-                picker.select_project(project.clone());
+                let project = match picker.select_project(&project) {
+                    Ok(project) => project,
+                    Err(error) => {
+                        publish_result(window, ResultKind::Error, "Could not open project", error);
+                        return;
+                    }
+                };
 
                 window.set_refresh_dialog_open(false);
                 window.set_managed_project_path(project.display().to_string().into());

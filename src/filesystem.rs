@@ -195,6 +195,18 @@ fn is_macos_system_alias(_path: &Path) -> bool {
     false
 }
 
+/// Resolves a folder explicitly selected by the user, including links to that folder.
+/// Keep the resolved path for the operation and check its descendants separately.
+pub(crate) fn resolve_selected_directory(path: &Path) -> Result<PathBuf, String> {
+    let resolved = fs::canonicalize(path)
+        .map_err(|error| format!("Could not open folder {}: {error}", path.display()))?;
+    no_links(&resolved)?;
+    if !resolved.is_dir() {
+        return Err(format!("Expected a folder at {}", path.display()));
+    }
+    Ok(resolved)
+}
+
 pub fn safe_directory(path: &Path) -> Result<(), String> {
     if !path.is_absolute() || path.parent().is_none() {
         return Err(

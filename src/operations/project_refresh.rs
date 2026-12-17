@@ -335,6 +335,30 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn apply_rejects_a_link_replacing_a_file_after_preview() {
+        use std::os::unix::fs::symlink;
+
+        let temporary = crate::filesystem::Temporary::create().unwrap();
+        let project = create_project("RefreshDemo", &temporary.0, ProjectOptions::default())
+            .unwrap()
+            .path;
+        let relative = PathBuf::from("README.md");
+        let readme = project.join(&relative);
+        fs::write(&readme, "shared contents").unwrap();
+        let before = preview(&project).unwrap();
+        let outside = temporary.0.join("shared.md");
+        fs::rename(&readme, &outside).unwrap();
+        symlink(&outside, &readme).unwrap();
+
+        let error = apply(&before, &[relative]).unwrap_err();
+        assert!(error.contains("symbolic link"), "{error}");
+        assert_eq!(fs::read_link(&readme).unwrap(), outside);
+        assert_eq!(fs::read_to_string(outside).unwrap(), "shared contents");
+        assert!(!project.join(".weave-refresh-backups").exists());
+    }
+
     #[test]
     fn refresh_can_restore_a_missing_cmake_lists_file() {
         let root =
