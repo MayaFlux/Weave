@@ -777,7 +777,8 @@ fn run_linux_command_with_limits(
 pub fn shader_source_root() -> Option<PathBuf> {
     ["/usr", "/usr/local"]
         .into_iter()
-        .map(|prefix| Path::new(prefix).join("share/MayaFlux/src/shaders"))
+        .filter_map(|prefix| super::mayaflux_data_root(Path::new(prefix)).ok())
+        .map(|data| data.join("src/shaders"))
         .find(|path| path.is_dir())
 }
 

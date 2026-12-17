@@ -1740,6 +1740,9 @@ fn new_and_manage_fetch_docs_into_the_same_project() {
     fs::create_dir(&bin).unwrap();
     fs::create_dir_all(&guides).unwrap();
     fs::write(guides.join("Settings.md"), "# Installed settings").unwrap();
+    let brew = temporary.0.join("homebrew");
+    fs::create_dir_all(brew.join("share")).unwrap();
+    std::os::unix::fs::symlink(prefix.join("share/MayaFlux"), brew.join("share/MayaFlux")).unwrap();
 
     let index = temporary.0.join("llms.txt");
     fs::write(
@@ -1775,7 +1778,7 @@ esac
         Command::new(env!("CARGO_BIN_EXE_weave"))
             .current_dir(&temporary.0)
             .args(arguments)
-            .env("MAYAFLUX_ROOT", &prefix)
+            .env("MAYAFLUX_ROOT", &brew)
             .env("WEAVE_DOCS_TEST_INDEX", &index)
             .env("WEAVE_DOCS_TEST_PAGE", &page)
             .env("PATH", &path)
@@ -1811,5 +1814,66 @@ esac
             .0
             .join("PartialDocs/docs/installed/Settings.md")
             .is_file()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_uses_a_linked_mayaflux_installation_for_assets_and_shaders() {
+    use std::os::unix::fs::symlink;
+
+    let temporary = TestDirectory::new();
+    let project = create_manage_project(&temporary.0);
+    let prefix = temporary.0.join("Cellar/mayaflux/0.6.0");
+    let manifest = prefix.join("share/MayaFlux/assets/assets.json");
+    write_tagged_project_assets(&manifest);
+    let shader = prefix.join("share/MayaFlux/src/shaders/demo.frag");
+    fs::create_dir_all(shader.parent().unwrap()).unwrap();
+    fs::write(&shader, "#version 450").unwrap();
+    let opt = temporary.0.join("opt");
+    fs::create_dir(&opt).unwrap();
+    let alias = opt.join("mayaflux");
+    symlink("../Cellar/mayaflux/0.6.0", &alias).unwrap();
+    let shared = temporary.0.join("homebrew");
+    fs::create_dir_all(shared.join("share")).unwrap();
+    symlink(prefix.join("share/MayaFlux"), shared.join("share/MayaFlux")).unwrap();
+
+    let manage = |root: &Path, options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_weave"))
+            .arg("manage")
+            .arg(&project)
+            .args(options)
+            .env("MAYAFLUX_ROOT", root)
+            .output()
+            .unwrap()
+    };
+    for root in [&alias, &shared] {
+        let listed = manage(root, &["--list-assets", "--tag", "speech"]);
+        assert!(listed.status.success(), "{listed:?}");
+        let rows = String::from_utf8(listed.stdout).unwrap();
+        assert!(rows.contains("voice fixture"));
+        assert!(!rows.contains("untagged"));
+    }
+
+    let installed_asset = project.join("data/voice/LICENSE");
+    fs::create_dir_all(installed_asset.parent().unwrap()).unwrap();
+    fs::write(&installed_asset, "hello").unwrap();
+    let fetched = manage(&shared, &["--asset", "voice", "--copy-shader-sources"]);
+    assert!(fetched.status.success(), "{fetched:?}");
+    assert!(String::from_utf8_lossy(&fetched.stdout).contains("voice"));
+    assert_eq!(
+        fs::read_to_string(project.join("data/shaders/demo.frag")).unwrap(),
+        "#version 450"
+    );
+
+    let outside = temporary.0.join("outside.json");
+    fs::rename(&manifest, &outside).unwrap();
+    symlink(&outside, &manifest).unwrap();
+    let rejected = manage(&shared, &["--list-assets"]);
+    assert!(!rejected.status.success(), "{rejected:?}");
+    let error = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        error.contains("symbolic link") && error.contains("assets.json"),
+        "{error}"
     );
 }

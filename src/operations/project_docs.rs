@@ -225,14 +225,13 @@ fn installed_prefix(project: &Path) -> Result<PathBuf, String> {
 }
 
 fn copy_installed(prefix: &Path, destination: &Path) -> Result<Snapshot, String> {
-    // A Homebrew package prefix may be an opt alias to its installed keg.
-    let prefix = fs::canonicalize(prefix).map_err(|error| {
+    let data = crate::platform::mayaflux_data_root(prefix).map_err(|error| {
         format!(
-            "Could not resolve MayaFlux at {}: {error}",
+            "Could not resolve MayaFlux data from {}: {error}",
             prefix.display()
         )
     })?;
-    let source = prefix.join("share/MayaFlux/guides");
+    let source = data.join("guides");
     let mut files = Vec::new();
     filesystem::collect_files(&source, &source, &mut files).map_err(|error| {
         format!(
@@ -266,7 +265,7 @@ fn copy_installed(prefix: &Path, destination: &Path) -> Result<Snapshot, String>
         };
         copy().map_err(|error| format!("Could not copy {}: {error}", from.display()))?;
     }
-    let marker = prefix.join("share/MayaFlux/.version");
+    let marker = data.join(".version");
     let metadata: Option<serde_json::Value> = filesystem::no_links(&marker)
         .ok()
         .and_then(|()| fs::read(&marker).ok())
@@ -275,12 +274,13 @@ fn copy_installed(prefix: &Path, destination: &Path) -> Result<Snapshot, String>
     Ok(Snapshot {
         source: source.display().to_string(),
         files: files.len(),
-        version: field("version").or_else(|| cmake_version(&prefix)),
+        version: field("version").or_else(|| cmake_version(prefix)),
         commit: field("commit"),
     })
 }
 
 fn cmake_version(prefix: &Path) -> Option<String> {
+    let prefix = prefix.canonicalize().ok()?;
     ["lib", "lib64"].iter().find_map(|lib| {
         let path = prefix
             .join(lib)

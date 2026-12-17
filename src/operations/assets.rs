@@ -392,22 +392,34 @@ pub(super) fn valid_path(value: &str) -> Result<(), AssetError> {
 
 /// Locates the manifest shipped by the selected MayaFlux installation.
 pub fn installed_asset_list_path() -> Result<PathBuf, AssetError> {
-    let roots = crate::platform::mayaflux_prefixes();
-    let checked = roots
-        .iter()
-        .map(|root| root.join("share/MayaFlux/assets/assets.json"))
-        .collect::<Vec<_>>();
-    for path in &checked {
-        crate::filesystem::no_links(path).map_err(fail)?;
+    const MANIFEST: &str = "assets/assets.json";
+    let prefixes = crate::platform::mayaflux_prefixes();
+    for prefix in &prefixes {
+        let root = match crate::platform::mayaflux_data_root(prefix) {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(fail(format!(
+                    "Could not resolve MayaFlux data from {}: {error}",
+                    prefix.display()
+                )));
+            }
+        };
+        let path = root.join(MANIFEST);
+        crate::filesystem::no_links(&path).map_err(fail)?;
         if path.is_file() {
-            return Ok(path.clone());
+            return Ok(path);
         }
     }
     Err(fail(format!(
         "MayaFlux assets.json was not found. Install a MayaFlux release with assets or set MAYAFLUX_ROOT. Checked: {}",
-        checked
+        prefixes
             .iter()
-            .map(|path| path.display().to_string())
+            .map(|prefix| prefix
+                .join("share/MayaFlux")
+                .join(MANIFEST)
+                .display()
+                .to_string())
             .collect::<Vec<_>>()
             .join(", ")
     )))

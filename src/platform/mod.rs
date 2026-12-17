@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -69,9 +69,22 @@ pub(crate) fn mayaflux_prefixes() -> Vec<PathBuf> {
     roots
 }
 
+/// Resolves the SDK data directory, including Homebrew's opt and shared-data aliases.
+/// Callers still check paths inside this directory and within their project.
+pub(crate) fn mayaflux_data_root(prefix: &Path) -> std::io::Result<PathBuf> {
+    prefix.join("share/MayaFlux").canonicalize()
+}
+
 pub fn shader_source_root() -> Result<PathBuf, String> {
     if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
-        return Ok(PathBuf::from(root).join("share/MayaFlux/src/shaders"));
+        let prefix = PathBuf::from(root);
+        let data = mayaflux_data_root(&prefix).map_err(|error| {
+            format!(
+                "Could not resolve MayaFlux data from {}: {error}",
+                prefix.display()
+            )
+        })?;
+        return Ok(data.join("src/shaders"));
     }
 
     #[cfg(target_os = "linux")]

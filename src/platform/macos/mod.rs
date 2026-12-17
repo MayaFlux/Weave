@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub fn shader_source_root() -> Option<PathBuf> {
     mayaflux_prefixes()
         .into_iter()
-        .map(|prefix| prefix.join("share/MayaFlux/src/shaders"))
+        .filter_map(|prefix| super::mayaflux_data_root(&prefix).ok())
+        .map(|data| data.join("src/shaders"))
         .find(|path| path.is_dir())
 }
 
