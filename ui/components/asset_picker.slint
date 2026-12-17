@@ -1,4 +1,6 @@
-import { Button, CheckBox, ComboBox, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, ScrollView } from "std-widgets.slint";
+import { AppButton } from "./mod.slint";
+import { HintLineEdit } from "./hint_line_edit.slint";
 import { WeaveTheme } from "../theme.slint";
 
 export struct AssetChoice {
@@ -26,100 +28,246 @@ export global AssetPickerState {
     callback clear_selection();
 }
 
-export component AssetPickerPanel inherits VerticalBox {
+export component AssetPickerPanel inherits VerticalLayout {
+    in property <bool> managing_project;
     in property <bool> busy;
-    in property <bool> allow_select_all: false;
-    spacing: 8px;
+    in-out property <string> manifest_path;
 
-    HorizontalBox {
+    callback back;
+    callback reload_assets;
+    callback choose_manifest;
+    callback load_manifest;
+    callback manifest_edited;
+    callback download(bool);
+
+    spacing: 14px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        AppButton {
+            text: root.managing_project ? "← Manage Project" : "← Create Project";
+            min-width: 184px;
+            enabled: !root.busy;
+            clicked => { root.back(); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        if !root.managing_project: Button {
+            text: "Reload list";
+            enabled: !root.busy;
+            clicked => { root.reload_assets(); }
+        }
+    }
+
+    Text {
+        text: root.managing_project ? "Project assets" : "Choose assets";
+        color: WeaveTheme.accent;
+        font-size: WeaveTheme.font-heading;
+        font-weight: 650;
+    }
+
+    if root.managing_project: VerticalLayout {
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            HintLineEdit {
+                text <=> root.manifest_path;
+                hint: "Installed MayaFlux list (default)";
+                enabled: !root.busy;
+                horizontal-stretch: 1;
+                edited => { root.manifest_edited(); }
+            }
+
+            Button {
+                text: "Browse…";
+                enabled: !root.busy;
+                clicked => { root.choose_manifest(); }
+            }
+
+            Button {
+                text: "Load list";
+                enabled: !root.busy;
+                clicked => { root.load_manifest(); }
+            }
+        }
+
+        Text {
+            text: root.manifest_path.is-empty
+                ? "Downloads go into data/. The installed list can replace files whose contents differ."
+                : "Downloads go into data/. Existing files with different contents are kept.";
+            color: WeaveTheme.text-secondary;
+            font-size: WeaveTheme.font-caption;
+            wrap: word-wrap;
+        }
+    }
+
+    HorizontalLayout {
         spacing: 8px;
+
+        Text {
+            text: "Filter by tag";
+            color: WeaveTheme.text-secondary;
+            font-size: WeaveTheme.font-caption;
+            vertical-alignment: center;
+        }
+
         ComboBox {
             accessible-label: "Filter assets by tag";
             model: AssetPickerState.tags;
             current-value <=> AssetPickerState.filter_value;
             enabled: !root.busy && AssetPickerState.tags.length > 1;
+            min-width: 116px;
+            preferred-width: 180px;
+            max-width: 220px;
             horizontal-stretch: 1;
             selected(tag) => {
+                asset_list.content-y = 0px;
                 AssetPickerState.filter(tag);
             }
         }
+
+        Rectangle { horizontal-stretch: 1; }
+
         Button {
-            text: "Select all shown";
+            text: "Select shown";
             enabled: !root.busy && AssetPickerState.has_available_shown;
             clicked => { AssetPickerState.select_entries(true); }
         }
-        if root.allow_select_all: Button {
+
+        if !root.managing_project: Button {
             text: "Select all";
             enabled: !root.busy && AssetPickerState.has_available;
             clicked => { AssetPickerState.select_entries(false); }
         }
+
         Button {
-            text: "Clear";
+            text: "Clear selection";
             enabled: !root.busy && AssetPickerState.has_selection;
             clicked => { AssetPickerState.clear_selection(); }
         }
     }
 
-    Text {
-        text: AssetPickerState.summary;
-        color: WeaveTheme.text-primary;
-        font-size: WeaveTheme.font-caption;
-        font-weight: 650;
-        preferred-width: 0px;
-        horizontal-stretch: 1;
-        wrap: word-wrap;
-    }
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 96px;
+        background: WeaveTheme.panel-background;
+        border-width: 1px;
+        border-color: WeaveTheme.border;
+        border-radius: 6px;
 
-    if !AssetPickerState.status.is-empty: Text {
-        text: AssetPickerState.status;
-        color: WeaveTheme.text-secondary;
-        font-size: WeaveTheme.font-description;
-        preferred-width: 0px;
-        horizontal-stretch: 1;
-        wrap: word-wrap;
-    }
+        asset_list := ScrollView {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-height: asset_rows.preferred-height;
+            content-width: self.visible-width;
+            horizontal-scrollbar-policy: always-off;
 
-    if AssetPickerState.rows.length > 0: ScrollView {
-        min-height: self.preferred-height;
-        preferred-height: min(220px, asset_rows.preferred-height + 4px);
-        vertical-stretch: 0;
-        content-height: asset_rows.preferred-height;
-        content-width: self.visible-width;
-        horizontal-scrollbar-policy: always-off;
+            asset_rows := VerticalLayout {
+                width: parent.width;
+                height: self.preferred-height;
+                padding: 10px;
+                spacing: 6px;
 
-        asset_rows := VerticalBox {
-            width: parent.width;
-            height: self.preferred-height;
-            padding: 4px;
-            spacing: 10px;
-
-            for row in AssetPickerState.rows: VerticalBox {
-                property <bool> selected_in_model: row.selected;
-                changed selected_in_model => { checkbox.checked = self.selected_in_model; }
-                spacing: 1px;
-                checkbox := CheckBox {
-                    text: row.id;
-                    checked: row.selected;
-                    enabled: !root.busy && row.available;
-                    toggled => { AssetPickerState.toggle(row.id, self.checked); }
-                }
-                Text {
-                    text: row.description;
-                    color: WeaveTheme.text-primary;
-                    font-size: WeaveTheme.font-description;
-                    preferred-width: 0px;
-                    horizontal-stretch: 1;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: row.size + " · " + row.availability;
+                if !AssetPickerState.status.is-empty: Text {
+                    text: AssetPickerState.status;
                     color: WeaveTheme.text-secondary;
                     font-size: WeaveTheme.font-description;
-                    preferred-width: 0px;
-                    horizontal-stretch: 1;
                     wrap: word-wrap;
                 }
+
+                for row in AssetPickerState.rows: Rectangle {
+                    height: row_content.preferred-height + 16px;
+                    preferred-height: self.height;
+                    vertical-stretch: 0;
+                    background: row.selected ? WeaveTheme.success-background : WeaveTheme.panel-hover;
+                    border-radius: 4px;
+
+                    row_content := VerticalLayout {
+                        x: 12px;
+                        y: 8px;
+                        width: parent.width - 24px;
+                        height: self.preferred-height;
+                        spacing: 4px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+
+                            checkbox := CheckBox {
+                                property <bool> selected_in_model: row.selected;
+                                changed selected_in_model => { self.checked = self.selected_in_model; }
+                                text: row.id;
+                                checked: row.selected;
+                                enabled: !root.busy && row.available;
+                                horizontal-stretch: 1;
+                                toggled => { AssetPickerState.toggle(row.id, self.checked); }
+                            }
+
+                            Text {
+                                text: row.size;
+                                color: WeaveTheme.text-secondary;
+                                font-size: WeaveTheme.font-caption;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Text {
+                            text: row.description;
+                            color: WeaveTheme.text-body;
+                            font-size: WeaveTheme.font-description;
+                            wrap: word-wrap;
+                        }
+
+                        if !row.available: Text {
+                            text: row.availability;
+                            color: WeaveTheme.warning-text;
+                            font-size: WeaveTheme.font-caption;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+
+        Text {
+            text: AssetPickerState.summary;
+            color: WeaveTheme.text-primary;
+            font-size: WeaveTheme.font-caption;
+            font-weight: 650;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+
+        if root.managing_project: AppButton {
+            text: "Download all";
+            min-width: 146px;
+            enabled: !root.busy && AssetPickerState.has_available;
+            clicked => { root.download(true); }
+        }
+
+        if root.managing_project: AppButton {
+            text: "Download selected";
+            primary: true;
+            min-width: 184px;
+            enabled: !root.busy && AssetPickerState.has_selection;
+            clicked => { root.download(false); }
+        }
+
+        if !root.managing_project: AppButton {
+            text: "Done";
+            primary: true;
+            enabled: !root.busy;
+            clicked => { root.back(); }
         }
     }
 }

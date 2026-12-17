@@ -160,3 +160,54 @@ fn project_creation_outcome_returns_to_projects_only_after_success() {
     assert!(!failure.return_to_projects);
     assert_eq!(failure.kind, ResultKind::Error);
 }
+
+#[test]
+fn asset_browser_scroll_keeps_the_header_and_actions_in_place() {
+    use crate::{AppScreen, AssetChoice, AssetPickerState};
+    use slint::{ComponentHandle, LogicalPosition, PhysicalSize, VecModel, platform::WindowEvent};
+
+    set_platform(Box::new(HeadlessPlatform)).unwrap();
+    let window = MainWindow::new().unwrap();
+    let size = PhysicalSize::new(900, 760);
+    window.window().set_size(size);
+    window.show().unwrap();
+    let rows = (0..32)
+        .map(|index| AssetChoice {
+            id: format!("asset_{index}").into(),
+            description: format!("Project asset {index}").into(),
+            size: "4 KiB".into(),
+            available: true,
+            availability: "Available".into(),
+            selected: index == 0,
+        })
+        .collect::<Vec<_>>();
+    window
+        .global::<AssetPickerState>()
+        .set_rows(Rc::new(VecModel::from(rows)).into());
+
+    for screen in [AppScreen::ManageProject, AppScreen::CreateProject] {
+        window.set_asset_browser_open(false);
+        window.set_screen(screen);
+        window.set_asset_browser_open(true);
+
+        let before = window.window().take_snapshot().unwrap();
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(320.0, 430.0),
+                delta_x: 0.0,
+                delta_y: -320.0,
+            });
+        let after = window.window().take_snapshot().unwrap();
+        let stride = before.width() as usize * 4;
+        let before = before.as_bytes();
+        let after = after.as_bytes();
+
+        assert_ne!(
+            before[stride * 310..stride * 615],
+            after[stride * 310..stride * 615]
+        );
+        assert_eq!(before[..stride * 160], after[..stride * 160]);
+        assert_eq!(before[stride * 710..], after[stride * 710..]);
+    }
+}

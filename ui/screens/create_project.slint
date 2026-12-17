@@ -1,7 +1,7 @@
-import { Button, CheckBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
+import { CheckBox, HorizontalBox, LineEdit, ScrollView, VerticalBox } from "std-widgets.slint";
 import { WeaveTheme } from "../theme.slint";
 import { AppButton } from "../components/mod.slint";
-import { AssetPickerPanel } from "../components/asset_picker.slint";
+import { AssetPickerState } from "../components/asset_picker.slint";
 import { HintLineEdit } from "../components/hint_line_edit.slint";
 
 export component CreateProjectScreen inherits VerticalBox {
@@ -18,7 +18,7 @@ export component CreateProjectScreen inherits VerticalBox {
     callback back;
     callback choose_destination;
     callback create_project;
-    callback reload_assets;
+    callback browse_assets;
 
     spacing: 14px;
 
@@ -168,34 +168,34 @@ export component CreateProjectScreen inherits VerticalBox {
 
                     }
 
-                    HorizontalBox {
-                        Text {
-                            text: "MAYAFLUX ASSETS";
-                            color: WeaveTheme.accent;
-                            font-size: WeaveTheme.font-tiny;
-                            font-weight: 700;
-                            vertical-alignment: center;
+                    HorizontalLayout {
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            spacing: 5px;
                             horizontal-stretch: 1;
+
+                            Text {
+                                text: "MAYAFLUX ASSETS";
+                                color: WeaveTheme.accent;
+                                font-size: WeaveTheme.font-tiny;
+                                font-weight: 700;
+                            }
+
+                            Text {
+                                text: AssetPickerState.summary;
+                                color: WeaveTheme.text-secondary;
+                                font-size: WeaveTheme.font-caption;
+                                wrap: word-wrap;
+                            }
                         }
-                        Button {
-                            text: "Reload list";
+
+                        AppButton {
+                            text: "Choose assets";
+                            min-width: 152px;
                             enabled: !root.busy;
-                            clicked => { root.reload_assets(); }
+                            clicked => { root.browse_assets(); }
                         }
-                    }
-
-                    Text {
-                        text: "Selected assets are downloaded into the new project's data folder.";
-                        color: WeaveTheme.text-secondary;
-                        font-size: WeaveTheme.font-description;
-                        preferred-width: 0px;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-
-                    AssetPickerPanel {
-                        busy: root.busy;
-                        allow_select_all: true;
                     }
                 }
             }
