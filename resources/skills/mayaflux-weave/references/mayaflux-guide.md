@@ -197,6 +197,13 @@ Clone other things the same way when they help: complete works from `community-p
 | Interfaces, plots, text | `Forma.md`, `Forma-Plot.md`, `Forma-Bridge.md`, `Portal-Text.md` |
 | Engine configuration | `Settings.md` |
 
+### Read the project docs
+
+- Check `docs/installed/` for the installed guides and `docs/website/` for the curated website Markdown. In the website snapshot, read `llms.txt` and map a listed URL to its relative path, such as `website/releases/index.md`. Check the installed snapshot's `.weave-docs.json` and confirm the version against the active project.
+- To populate or refresh those directories when asked, use `Weave manage <project> --fetch-docs` or `Weave new <name> [destination] --fetch-docs`. Check top-level help for the flag. If Weave or a local snapshot is unavailable, fetch the Markdown URLs from [the website index](https://mayaflux.org/llms.txt) or use the [HTML discovery page](https://mayaflux.org/discovery/). Read each page's compatibility and release labels before applying examples.
+- For API behaviour, inspect a local [MayaFlux source checkout](https://github.com/MayaFlux/MayaFlux) at the package commit or release tag. If a checkout is unavailable, browse GitHub at that revision or clone it when source access is needed and available. Use online [Doxygen](https://mayaflux.github.io/MayaFlux/) for cross-references, inheritance and collaboration diagrams, then confirm declarations in the installed headers.
+- If Context7 is available in the active agent, query `/mayaflux/mayaflux` for the symbol or guide and check any version reported against the project. The local installed headers and revision-matched source are the API reference for the project.
+
 ### Find approaches, APIs, and reusable work
 
 Start with what the person is trying to make and the MayaFlux version they have. Search by behaviour or material as well as by an exact symbol.

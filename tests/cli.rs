@@ -1713,3 +1713,103 @@ fn cli_rejects_symlinked_project_creation_destination() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("symbolic link"));
     assert!(fs::read_dir(target).unwrap().next().is_none());
 }
+
+#[test]
+fn manage_fetch_docs_accepts_the_flag_and_validates_the_project() {
+    let temporary = TestDirectory::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .arg("manage")
+        .arg(&temporary.0)
+        .arg("--fetch-docs")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Not a CMake project"));
+    assert!(!temporary.0.join("docs").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_and_manage_fetch_docs_into_the_same_project() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temporary = TestDirectory::new();
+    let bin = temporary.0.join("bin");
+    let prefix = temporary.0.join("test SDK");
+    let guides = prefix.join("share/MayaFlux/guides");
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir_all(&guides).unwrap();
+    fs::write(guides.join("Settings.md"), "# Installed settings").unwrap();
+
+    let index = temporary.0.join("llms.txt");
+    fs::write(
+        &index,
+        "# MayaFlux\n\n- [Foundations](https://mayaflux.org/foundations/index.md)\n",
+    )
+    .unwrap();
+    let page = temporary.0.join("page.md");
+    fs::write(&page, "# Online foundations").unwrap();
+    let curl = bin.join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+for argument do
+    target="$url"
+    url="$argument"
+done
+case "$url" in
+    https://mayaflux.org/llms.txt) /bin/cp "$WEAVE_DOCS_TEST_INDEX" "$target";;
+    https://mayaflux.org/foundations/index.md) /bin/cp "$WEAVE_DOCS_TEST_PAGE" "$target";;
+    *) exit 1;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_weave"))
+            .current_dir(&temporary.0)
+            .args(arguments)
+            .env("MAYAFLUX_ROOT", &prefix)
+            .env("WEAVE_DOCS_TEST_INDEX", &index)
+            .env("WEAVE_DOCS_TEST_PAGE", &page)
+            .env("PATH", &path)
+            .output()
+            .unwrap()
+    };
+    let new = run(&["new", "DocsDemo", "--fetch-docs"]);
+    assert!(new.status.success(), "{new:?}");
+    let docs = temporary.0.join("DocsDemo/docs");
+    assert_eq!(
+        fs::read_to_string(docs.join("installed/Settings.md")).unwrap(),
+        "# Installed settings"
+    );
+    assert_eq!(
+        fs::read_to_string(docs.join("website/foundations/index.md")).unwrap(),
+        "# Online foundations"
+    );
+
+    fs::write(&page, "# Revised foundations").unwrap();
+    let manage = run(&["manage", "DocsDemo", "--fetch-docs"]);
+    assert!(manage.status.success(), "{manage:?}");
+    assert_eq!(
+        fs::read_to_string(docs.join("website/foundations/index.md")).unwrap(),
+        "# Revised foundations"
+    );
+
+    fs::remove_file(&page).unwrap();
+    let partial = run(&["new", "PartialDocs", "--fetch-docs"]);
+    assert!(!partial.status.success(), "{partial:?}");
+    assert!(temporary.0.join("PartialDocs/CMakeLists.txt").is_file());
+    assert!(
+        temporary
+            .0
+            .join("PartialDocs/docs/installed/Settings.md")
+            .is_file()
+    );
+}

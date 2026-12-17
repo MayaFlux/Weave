@@ -56,6 +56,19 @@ pub fn check_linux_conflict(
     linux::check_linux_conflict(channel)
 }
 
+pub(crate) fn mayaflux_prefixes() -> Vec<PathBuf> {
+    if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
+        return vec![PathBuf::from(root)];
+    }
+    #[cfg(target_os = "linux")]
+    let roots = vec![PathBuf::from("/usr/local"), PathBuf::from("/usr")];
+    #[cfg(target_os = "windows")]
+    let roots = vec![PathBuf::from(r"C:\MayaFlux")];
+    #[cfg(target_os = "macos")]
+    let roots = macos::mayaflux_prefixes();
+    roots
+}
+
 pub fn shader_source_root() -> Result<PathBuf, String> {
     if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
         return Ok(PathBuf::from(root).join("share/MayaFlux/src/shaders"));

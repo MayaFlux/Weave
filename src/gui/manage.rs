@@ -9,6 +9,7 @@ use super::state::OperationKind;
 use super::view::publish_result;
 use crate::operations::assets;
 use crate::operations::community_modules;
+use crate::operations::project_docs::fetch_project_docs;
 use crate::operations::project_options::ShaderConflictPolicy;
 use crate::operations::project_refresh::{self, Difference};
 use crate::{AppScreen, MainWindow, RefreshChoice, ResultKind, RetryKind};
@@ -22,6 +23,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, browser:
     register_modules(window, controller);
     register_options(window, controller);
     register_project_assets(window, controller, browser);
+    register_docs(window, controller);
     register_refresh(window, controller);
     register_processes(window, controller);
     register_conflicts(window, controller);
@@ -202,6 +204,52 @@ fn register_project_assets(window: &MainWindow, controller: &GuiController, brow
                             lines.join("\n"),
                         )
                     }
+                };
+                worker.complete(ticket.id, move |window| {
+                    publish_result(window, kind, title, message);
+                });
+            });
+        });
+    });
+}
+
+fn register_docs(window: &MainWindow, controller: &GuiController) {
+    let controller = controller.clone();
+    window.on_fetch_project_docs(move || {
+        controller.with_window(|window| {
+            let Some(project) = controller.selected_project() else {
+                return;
+            };
+            let Some(ticket) = controller.begin(OperationKind::FetchDocs) else {
+                return;
+            };
+            publish_result(
+                window,
+                ResultKind::Success,
+                "Fetching MayaFlux docs",
+                "Copying installed guides and downloading the website Markdown.".to_owned(),
+            );
+            window.set_result_busy(true);
+
+            let worker = controller.clone();
+            std::thread::spawn(move || {
+                let (kind, title, message) = match fetch_project_docs(&project) {
+                    Ok(report) if report.complete() => (
+                        ResultKind::Success,
+                        "MayaFlux docs refreshed",
+                        report.message(),
+                    ),
+                    Ok(report) if report.has_updates() => (
+                        ResultKind::Warning,
+                        "MayaFlux docs partially refreshed",
+                        report.message(),
+                    ),
+                    Ok(report) => (
+                        ResultKind::Error,
+                        "Could not fetch MayaFlux docs",
+                        report.message(),
+                    ),
+                    Err(error) => (ResultKind::Error, "Could not fetch MayaFlux docs", error),
                 };
                 worker.complete(ticket.id, move |window| {
                     publish_result(window, kind, title, message);

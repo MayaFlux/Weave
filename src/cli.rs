@@ -9,6 +9,7 @@ use crate::operations::install;
 use crate::operations::project::{
     ProjectCreationResult, ProjectOptions, create_project_with_assets,
 };
+use crate::operations::project_docs::fetch_project_docs;
 use crate::operations::project_options::{
     AgentSkill, ShaderConflictPolicy, apply_project_options, install_agent_skill,
 };
@@ -117,8 +118,30 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
             if let Some(warning) = result.git_warning {
                 eprintln!("[Weave WARNING] {warning}");
             }
+            let mut incomplete = false;
             if let Some(warning) = result.asset_warning {
                 eprintln!("[Weave ERROR] {warning}");
+                incomplete = true;
+            }
+            if let Some(docs) = result.docs {
+                let docs_complete = match docs {
+                    Ok(report) => {
+                        println!("{}", report.message());
+                        report.complete()
+                    }
+                    Err(error) => {
+                        eprintln!("[Weave ERROR] {error}");
+                        false
+                    }
+                };
+                if !docs_complete {
+                    eprintln!(
+                        "[Weave ERROR] Retry documentation with Weave manage <project-dir> --fetch-docs."
+                    );
+                    incomplete = true;
+                }
+            }
+            if incomplete {
                 ExitCode::FAILURE
             } else {
                 ExitCode::SUCCESS
@@ -259,6 +282,7 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
             "--no-vscode" => options.with_vscode = false,
             "--copy-shader-sources" => options.copy_shader_sources = true,
             "--fetch-assets" => options.fetch_assets = true,
+            "--fetch-docs" => options.fetch_docs = true,
             "--asset" => asset_ids.push(arguments.next().ok_or("Missing ID for --asset")?.clone()),
             value if value.starts_with('-') => return Err(format!("Unknown option: {value}")),
             value if name.is_none() => name = Some(value),
@@ -320,6 +344,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     let mut with_lila = false;
     let mut copy_shader_sources = false;
     let mut fetch_assets = false;
+    let mut fetch_docs = false;
     let mut asset_ids = Vec::new();
     let mut list_assets = false;
     let mut asset_tag = None;
@@ -348,6 +373,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
             "--with-agent-skill" => read_agent_skill(&mut agent_skill, arguments.next())?,
             "--copy-shader-sources" => copy_shader_sources = true,
             "--fetch-assets" => fetch_assets = true,
+            "--fetch-docs" => fetch_docs = true,
             "--asset" => asset_ids.push(arguments.next().ok_or("Missing ID for --asset")?.clone()),
             "--list-assets" => list_assets = true,
             "--tag" => {
@@ -411,6 +437,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
             || with_lila
             || copy_shader_sources
             || fetch_assets
+            || fetch_docs
             || !asset_ids.is_empty()
             || agent_skill.is_some()
             || validate
@@ -460,6 +487,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
             || with_lila
             || copy_shader_sources
             || fetch_assets
+            || fetch_docs
             || !asset_ids.is_empty()
             || agent_skill.is_some()
             || project_asset_manifest.is_some()
@@ -518,6 +546,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         && !with_lila
         && !copy_shader_sources
         && !fetch_assets
+        && !fetch_docs
         && asset_ids.is_empty()
         && agent_skill.is_none()
         && project_asset_manifest.is_none()
@@ -620,6 +649,14 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         }
     }
 
+    if fetch_docs {
+        let report = fetch_project_docs(Path::new(project_path))?;
+        println!("{}", report.message());
+        if !report.complete() {
+            return Err("Documentation fetch was incomplete. Review the source results and retry --fetch-docs.".to_owned());
+        }
+    }
+
     Ok(())
 }
 
@@ -680,7 +717,7 @@ fn print_usage() {
 }
 
 fn usage_text() -> &'static str {
-    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --fetch-project-assets <file> Use a project asset manifest\n  --list-assets           List assets without fetching them\n  --tag <tag>             Show only assets with this tag in --list-assets\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
+    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --fetch-project-assets <file> Use a project asset manifest\n  --list-assets           List assets without fetching them\n  --tag <tag>             Show only assets with this tag in --list-assets\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
 }
 
 #[cfg(test)]

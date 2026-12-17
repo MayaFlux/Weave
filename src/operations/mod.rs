@@ -5,6 +5,7 @@ pub mod community_manifest;
 pub mod community_modules;
 pub mod install;
 pub mod project;
+pub mod project_docs;
 pub mod project_options;
 pub mod project_refresh;
 pub mod project_run_report;

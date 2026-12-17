@@ -1,6 +1,7 @@
 //! Project creation and the templates used by project refresh.
 
 use super::assets::{Asset, fetch_project_assets, fetch_selected_project_assets};
+use super::project_docs::{DocsReport, fetch_project_docs};
 use super::project_options::AgentSkill;
 use crate::git::initialize_repository;
 use std::error::Error;
@@ -21,6 +22,7 @@ pub struct ProjectOptions {
     pub with_vscode: bool,
     pub copy_shader_sources: bool,
     pub fetch_assets: bool,
+    pub fetch_docs: bool,
     pub agent_skill: Option<AgentSkill>,
 }
 
@@ -30,6 +32,7 @@ pub struct ProjectCreationResult {
     pub path: PathBuf,
     pub git_warning: Option<String>,
     pub asset_warning: Option<String>,
+    pub docs: Option<Result<DocsReport, String>>,
 }
 
 impl Default for ProjectOptions {
@@ -39,6 +42,7 @@ impl Default for ProjectOptions {
             with_vscode: true,
             copy_shader_sources: false,
             fetch_assets: false,
+            fetch_docs: false,
             agent_skill: None,
         }
     }
@@ -144,6 +148,9 @@ fn create_project_with_shader_root(
         )
     });
     Ok(ProjectCreationResult {
+        docs: options
+            .fetch_docs
+            .then(|| fetch_project_docs(&project_path)),
         path: project_path,
         git_warning,
         asset_warning,
@@ -646,6 +653,7 @@ mod tests {
                 with_vscode: true,
                 copy_shader_sources: false,
                 fetch_assets: false,
+                fetch_docs: false,
                 agent_skill: None,
             },
         )

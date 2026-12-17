@@ -42,6 +42,7 @@ export component MainWindow inherits Window {
     in-out property <bool> with_lila: false;
     in-out property <bool> with_vscode: true;
     in-out property <bool> copy_shader_sources: false;
+    in-out property <bool> fetch_docs: false;
 
     // Community module creation
     in-out property <string> module_name: "";
@@ -140,6 +141,7 @@ export component MainWindow inherits Window {
     callback load_asset_manifest();
     callback asset_manifest_edited();
     callback fetch_project_assets(bool);
+    callback fetch_project_docs();
     callback validate_project();
     callback run_report();
     callback preview_project_refresh();
@@ -227,6 +229,7 @@ export component MainWindow inherits Window {
                 with_lila <=> root.with_lila;
                 with_vscode <=> root.with_vscode;
                 copy_shader_sources <=> root.copy_shader_sources;
+                fetch_docs <=> root.fetch_docs;
 
                 back => { root.screen = AppScreen.projects; }
                 choose_destination => { root.choose_destination(); }
@@ -253,6 +256,7 @@ export component MainWindow inherits Window {
                 load_asset_manifest => { root.load_asset_manifest(); }
                 asset_manifest_edited => { root.asset_manifest_edited(); }
                 fetch_project_assets(all) => { root.fetch_project_assets(all); }
+                fetch_project_docs => { root.fetch_project_docs(); }
                 validate_project => { root.validate_project(); }
                 run_report => { root.run_report_dialog_open = true; }
                 refresh_project => { root.preview_project_refresh(); }

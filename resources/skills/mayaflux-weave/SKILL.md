@@ -1,6 +1,6 @@
 ---
 name: mayaflux-weave
-description: Use when creating, building, refreshing, or diagnosing a MayaFlux project with Weave, setting up its shell environment or dependencies, or creating and adding community modules and assets.
+description: Use when creating, building, refreshing, or diagnosing a MayaFlux project with Weave, setting up its shell environment or dependencies, creating and adding community modules and assets, or finding MayaFlux documentation and version-matched API examples.
 ---
 
 # MayaFlux Weave

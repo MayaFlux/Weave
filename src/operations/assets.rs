@@ -364,7 +364,7 @@ fn valid_https(value: &str, fragment: bool) -> Result<(), AssetError> {
     }
     Ok(())
 }
-fn valid_path(value: &str) -> Result<(), AssetError> {
+pub(super) fn valid_path(value: &str) -> Result<(), AssetError> {
     if value.is_empty()
         || value
             .split('/')
@@ -392,18 +392,7 @@ fn valid_path(value: &str) -> Result<(), AssetError> {
 
 /// Locates the manifest shipped by the selected MayaFlux installation.
 pub fn installed_asset_list_path() -> Result<PathBuf, AssetError> {
-    let roots =
-        if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
-            vec![PathBuf::from(root)]
-        } else {
-            #[cfg(target_os = "linux")]
-            let roots = vec![PathBuf::from("/usr/local"), PathBuf::from("/usr")];
-            #[cfg(target_os = "windows")]
-            let roots = vec![PathBuf::from(r"C:\MayaFlux")];
-            #[cfg(target_os = "macos")]
-            let roots = crate::platform::macos::mayaflux_prefixes();
-            roots
-        };
+    let roots = crate::platform::mayaflux_prefixes();
     let checked = roots
         .iter()
         .map(|root| root.join("share/MayaFlux/assets/assets.json"))

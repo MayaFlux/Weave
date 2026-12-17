@@ -23,6 +23,7 @@ export component ManageProjectScreen inherits VerticalBox {
     callback load_asset_manifest;
     callback asset_manifest_edited;
     callback fetch_project_assets(bool);
+    callback fetch_project_docs();
     callback validate_project;
     callback run_report;
     callback refresh_project;
@@ -275,10 +276,19 @@ export component ManageProjectScreen inherits VerticalBox {
                             wrap: word-wrap;
                         }
 
-                        AppButton {
-                            text: "Refresh Project Files";
-                            enabled: !root.busy;
-                            clicked => { root.refresh_project(); }
+                        HorizontalBox {
+                            spacing: 12px;
+                            AppButton {
+                                text: "Refresh Project Files";
+                                enabled: !root.busy;
+                                clicked => { root.refresh_project(); }
+                            }
+
+                            AppButton {
+                                text: "Fetch Docs";
+                                enabled: !root.busy;
+                                clicked => { root.fetch_project_docs(); }
+                            }
                         }
                     }
                 }

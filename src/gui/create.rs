@@ -132,6 +132,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: 
                 with_vscode: window.get_with_vscode(),
                 copy_shader_sources: window.get_copy_shader_sources(),
                 fetch_assets: !selected.is_empty(),
+                fetch_docs: window.get_fetch_docs(),
                 agent_skill: None,
             };
 
@@ -249,28 +250,36 @@ pub(super) fn project_creation_outcome(
 ) -> ProjectCreationOutcome {
     match result {
         Ok(result) => {
-            let warnings = [result.git_warning, result.asset_warning]
+            let mut message = format!("Created at:\n{}", result.path.display());
+            let mut warning = false;
+            for text in [result.git_warning, result.asset_warning]
                 .into_iter()
                 .flatten()
-                .collect::<Vec<_>>();
-            if !warnings.is_empty() {
-                ProjectCreationOutcome {
-                    return_to_projects: true,
-                    kind: ResultKind::Warning,
-                    title: "Project created with a warning",
-                    message: format!(
-                        "Created at:\n{}\n\n{}",
-                        result.path.display(),
-                        warnings.join("\n\n")
-                    ),
+            {
+                warning = true;
+                message.push_str(&format!("\n\n{text}"));
+            }
+            if let Some(docs) = result.docs {
+                let (complete, text) = match docs {
+                    Ok(report) => (report.complete(), report.message()),
+                    Err(error) => (false, error),
+                };
+                message.push_str(&format!("\n\n{text}"));
+                if !complete {
+                    warning = true;
+                    message.push_str("\nUse Fetch Docs in Manage Project to retry.");
                 }
+            }
+            let (kind, title) = if warning {
+                (ResultKind::Warning, "Project created with a warning")
             } else {
-                ProjectCreationOutcome {
-                    return_to_projects: true,
-                    kind: ResultKind::Success,
-                    title: "Project created",
-                    message: format!("Created at:\n{}", result.path.display()),
-                }
+                (ResultKind::Success, "Project created")
+            };
+            ProjectCreationOutcome {
+                return_to_projects: true,
+                kind,
+                title,
+                message,
             }
         }
         Err(error) => ProjectCreationOutcome {

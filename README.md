@@ -95,6 +95,20 @@ Choose **Refresh Project Files** to compare the project with the templates in yo
 
 Selected existing files are backed up under `.weave-refresh-backups/` before replacement. Community module registrations and shader sources are preserved. From the CLI, use `Weave manage <project-dir> --refresh` to preview, or `--refresh-apply` to apply; repeat `--refresh-skip <relative-path>` for each file you want to keep.
 
+### Fetch MayaFlux docs
+
+Select **Fetch MayaFlux docs** when creating a project, or choose **Fetch Docs** under **Project Files** in Manage Project. The CLI uses the same option for both:
+
+```sh
+Weave new AudioDemo /path/to/projects --fetch-docs
+Weave manage /path/to/AudioDemo --fetch-docs
+```
+
+Read the installed guides and their local assets under `docs/installed/`. Weave checks the project's standard `build/CMakeCache.txt` for its MayaFlux package, then uses installation discovery for an unconfigured project. Check the snapshot's `.weave-docs.json` for the installed version when known.
+
+The curated website Markdown is under `docs/website/`. Its `llms.txt` index lists releases, Foundations, and Starting as a Musician. Match a page's compatibility or release label to the SDK in use. Run Fetch Docs again to refresh these generated snapshots. If a source fails, Weave keeps its previous snapshot and reports the outcome for each source.
+
+
 ## Community modules
 
 ### Add modules to a project
