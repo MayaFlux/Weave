@@ -105,7 +105,12 @@ pub struct AssetFile {
 #[serde(deny_unknown_fields)]
 pub struct AssetLicense {
     pub spdx: String,
-    pub notice: String,
+    /// Destination of a licence file that is one of the asset's files.
+    #[serde(default)]
+    pub notice: Option<String>,
+    /// HTTPS page that states the licence, for a source that ships no licence file.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -310,11 +315,21 @@ fn validate_assets(assets: &[Asset], context: AssetContext) -> Result<(), AssetE
             if license.spdx.is_empty() || has_control(&license.spdx) {
                 return Err(fail(format!("{name}: invalid SPDX license")));
             }
-            valid_path(&license.notice)?;
-            if !asset.files.iter().any(|file| file.to == license.notice) {
+            if license.notice.is_none() && license.url.is_none() {
                 return Err(fail(format!(
-                    "{name}: license notice is not one of the files"
+                    "{name}: license needs a notice among the files or a url"
                 )));
+            }
+            if let Some(url) = &license.url {
+                valid_https(url, false)?;
+            }
+            if let Some(notice) = &license.notice {
+                valid_path(notice)?;
+                if !asset.files.iter().any(|file| &file.to == notice) {
+                    return Err(fail(format!(
+                        "{name}: license notice is not one of the files"
+                    )));
+                }
             }
         }
     }
