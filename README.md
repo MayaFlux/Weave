@@ -41,6 +41,12 @@ On Windows, setup and project validation offer driver update advice when the Win
 
 Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, include VS Code configuration, copy installed MayaFlux shader sources, and choose assets from the installed MayaFlux manifest. The picker can show the full list or just the entries with a selected tag. It keeps your selections while you browse other tags. Weave places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. From the CLI, use `Weave new <name> [destination] --asset <id>` for a specific asset. Repeat `--asset` to fetch more, or use `--fetch-assets` for the full list.
 
+### Create from a folder
+
+To start from existing code, such as an unzipped download of examples, use **Start from a folder** on the Create screen, or `Weave new --from <folder> [destination]`. An example is a folder with C++ files in `src/`. It may also have shaders in `shaders/` or `data/shaders/` (not both) and an `assets.json` project asset list at its root. If the folder you choose is an example, Weave makes one project from it, named after the folder, or after the name you give (`--name` on the CLI). Otherwise Weave looks for examples up to four folders down and makes a project for each, named after its folder.
+
+Weave reads only C++ sources, shader files and `assets.json`, and copies them into a normal new project. Build files, scripts and anything else in the folder are left alone, and the count of skipped files is reported. Links inside the folder are refused, the destination cannot be inside the folder, a folder may hold at most 2,000 files and 64 MiB, and every name and asset list is checked before the first project is made, so a problem creates nothing. The asset list is copied to the project as `assets.json`. Weave fetches what it lists unless you clear **Fetch the assets the examples list** or pass `--no-assets`; fetch them later with `Weave manage <project> --fetch-project-assets assets.json`. `--asset` and `--fetch-assets` still add assets from the installed MayaFlux list.
+
 Your project is an ordinary CMake directory. Write your code in `src/user_project.hpp`:
 
 - `settings()` configures the engine before it starts.
@@ -148,6 +154,8 @@ Examples below use `Weave` as shorthand for that executable:
 ```sh
 Weave new AudioDemo /path/to/projects --with-lila
 Weave new AudioDemo /path/to/projects --with-agent-skill codex
+Weave new --from /path/to/unzipped/examples /path/to/projects
+Weave new --from /path/to/one_example /path/to/projects --name Sketch --no-assets
 Weave manage /path/to/AudioDemo --with-agent-skill claude
 Weave community audio_tools /path/to/modules --description "Audio helpers" --with-gtest
 Weave manage /path/to/AudioDemo terrain_field,audio_tools

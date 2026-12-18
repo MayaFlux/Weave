@@ -44,6 +44,11 @@ export component MainWindow inherits Window {
     in-out property <bool> with_vscode: true;
     in-out property <bool> copy_shader_sources: false;
     in-out property <bool> fetch_docs: false;
+    in-out property <string> example_folder: "";
+    in-out property <string> example_summary: "";
+    in-out property <int> example_count: 0;
+    in-out property <bool> example_has_assets: false;
+    in-out property <bool> fetch_listed_assets: true;
 
     // Community module creation
     in-out property <string> module_name: "";
@@ -131,6 +136,8 @@ export component MainWindow inherits Window {
 
     // Project creation actions
     callback choose_destination();
+    callback choose_example_folder();
+    callback clear_example_folder();
     callback create_project();
     callback load_create_assets();
     callback create_community_module();
@@ -232,9 +239,16 @@ export component MainWindow inherits Window {
                 with_vscode <=> root.with_vscode;
                 copy_shader_sources <=> root.copy_shader_sources;
                 fetch_docs <=> root.fetch_docs;
+                example_folder <=> root.example_folder;
+                example_summary <=> root.example_summary;
+                example_count <=> root.example_count;
+                example_has_assets <=> root.example_has_assets;
+                fetch_listed_assets <=> root.fetch_listed_assets;
 
                 back => { root.screen = AppScreen.projects; }
                 choose_destination => { root.choose_destination(); }
+                choose_example_folder => { root.choose_example_folder(); }
+                clear_example_folder => { root.clear_example_folder(); }
                 create_project => { root.create_project(); }
                 browse_assets => { root.asset_browser_open = true; }
             }

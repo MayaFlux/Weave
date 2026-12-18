@@ -162,6 +162,70 @@ fn project_creation_outcome_returns_to_projects_only_after_success() {
 }
 
 #[test]
+fn folder_creation_outcome_reports_one_or_several_projects_and_failures() {
+    use crate::operations::project_from::FolderCreation;
+    let made = |names: &[&str], warning: Option<&str>, skipped: usize| FolderCreation {
+        projects: names
+            .iter()
+            .map(|name| ProjectCreationResult {
+                asset_warning: warning.map(str::to_owned),
+                docs: None,
+                path: PathBuf::from(name),
+                git_warning: None,
+            })
+            .collect(),
+        skipped,
+    };
+
+    let one = super::create::folder_creation_outcome(Ok(made(&["one"], None, 2)));
+    assert!(one.return_to_projects);
+    assert_eq!(one.kind, ResultKind::Success);
+    assert!(one.message.contains("one"));
+    assert!(one.message.contains("Skipped 2 files"));
+
+    let several = super::create::folder_creation_outcome(Ok(made(&["a", "b"], None, 0)));
+    assert!(several.message.contains("Created 2 projects"));
+    assert!(!several.message.contains("Skipped"));
+
+    let warned =
+        super::create::folder_creation_outcome(Ok(made(&["a", "b"], Some("fetch failed"), 0)));
+    assert_eq!(warned.kind, ResultKind::Warning);
+    assert!(warned.message.contains("fetch failed"));
+
+    let failure = super::create::folder_creation_outcome(Err(
+        crate::operations::project::ProjectCreationError::new("nope"),
+    ));
+    assert!(!failure.return_to_projects);
+    assert_eq!(failure.kind, ResultKind::Error);
+    assert_eq!(failure.message, "nope");
+}
+
+#[test]
+fn example_summary_describes_a_folder_and_reports_a_bad_one() {
+    let directory = std::env::temp_dir().join(format!(
+        "weave-summary-test-{}",
+        crate::filesystem::unique_id()
+    ));
+    for name in ["alpha", "beta"] {
+        std::fs::create_dir_all(directory.join(name).join("src")).unwrap();
+        std::fs::write(directory.join(name).join("src/user_project.hpp"), "//").unwrap();
+    }
+    let both = super::create::summarize_examples(&directory);
+    assert_eq!(both.count, 2);
+    assert!(both.text.contains("alpha, beta"));
+    assert!(!both.has_assets);
+
+    let one = super::create::summarize_examples(&directory.join("alpha"));
+    assert_eq!(one.count, 1);
+    assert_eq!(one.first_name.as_deref(), Some("alpha"));
+
+    let bad = super::create::summarize_examples(&directory.join("missing"));
+    assert_eq!(bad.count, 0);
+    assert!(!bad.text.is_empty());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn asset_browser_scroll_keeps_the_header_and_actions_in_place() {
     use crate::{AppScreen, AssetChoice, AssetPickerState};
     use slint::{ComponentHandle, LogicalPosition, PhysicalSize, VecModel, platform::WindowEvent};

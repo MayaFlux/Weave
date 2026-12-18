@@ -14,9 +14,16 @@ export component CreateProjectScreen inherits VerticalBox {
     in-out property <bool> with_vscode;
     in-out property <bool> copy_shader_sources;
     in-out property <bool> fetch_docs;
+    in-out property <string> example_folder;
+    in-out property <string> example_summary;
+    in-out property <int> example_count;
+    in-out property <bool> example_has_assets;
+    in-out property <bool> fetch_listed_assets;
 
     callback back;
     callback choose_destination;
+    callback choose_example_folder;
+    callback clear_example_folder;
     callback create_project;
     callback browse_assets;
 
@@ -67,6 +74,61 @@ export component CreateProjectScreen inherits VerticalBox {
                     height: self.preferred-height;
                     spacing: 18px;
 
+                    VerticalBox {
+                        spacing: 8px;
+
+                        Text {
+                            text: "START FROM A FOLDER (OPTIONAL)";
+                            color: WeaveTheme.accent;
+                            font-size: WeaveTheme.font-tiny;
+                            font-weight: 700;
+                        }
+
+                        Text {
+                            text: "Choose a folder of examples, such as an unzipped download. Weave makes a project from it, or one project for each example in it.";
+                            color: WeaveTheme.text-secondary;
+                            font-size: WeaveTheme.font-caption;
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
+                        }
+
+                        HorizontalBox {
+                            spacing: 12px;
+                            LineEdit {
+                                text: root.example_folder;
+                                placeholder-text: "No folder chosen";
+                                read-only: true;
+                                horizontal-stretch: 1;
+                            }
+                            AppButton {
+                                text: "Choose folder";
+                                enabled: !root.busy;
+                                clicked => { root.choose_example_folder(); }
+                            }
+                            if !root.example_folder.is-empty: AppButton {
+                                text: "Clear";
+                                enabled: !root.busy;
+                                clicked => { root.clear_example_folder(); }
+                            }
+                        }
+
+                        if !root.example_summary.is-empty: Text {
+                            text: root.example_summary;
+                            color: root.example_count > 0 ? WeaveTheme.text-secondary : WeaveTheme.error-text;
+                            font-size: WeaveTheme.font-small;
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
+                        }
+
+                        if root.example_has_assets: CheckBox {
+                            text: "Fetch the assets the examples list";
+                            checked <=> root.fetch_listed_assets;
+                            enabled: !root.busy;
+                        }
+                    }
+
                     Text {
                         text: "PROJECT DETAILS";
                         color: WeaveTheme.accent;
@@ -87,6 +149,14 @@ export component CreateProjectScreen inherits VerticalBox {
                             hint: "Example: AudioDemo";
                             enabled: !root.busy;
                             edited => { root.project_name_error = ""; }
+                        }
+                        if root.example_count > 1: Text {
+                            text: "Not used: each project is named after its example folder.";
+                            color: WeaveTheme.text-secondary;
+                            font-size: WeaveTheme.font-small;
+                            preferred-width: 0px;
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
                         }
                         if !root.project_name_error.is-empty: Text {
                             text: root.project_name_error;

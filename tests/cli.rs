@@ -37,6 +37,145 @@ fn standalone_binary_exposes_its_license_and_package_metadata() {
     }
 }
 
+const EXAMPLE_ASSETS: &str = r#"{
+  "schema_version": 1,
+  "assets": [
+    {
+      "id": "sample_map",
+      "description": "A colour map.",
+      "source": {
+        "kind": "git",
+        "repo": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+        "ref": "6927e3f720516e33929f0361d564a2c075f4b3d2"
+      },
+      "files": [
+        {
+          "from": "Models/Avocado/glTF/Avocado_baseColor.png",
+          "to": "textures/map.png",
+          "sha256": "385dce948c3b9e8bc93e1c930d796e72b02cbd474b121a160d577de95ebbb48f",
+          "size_bytes": 3158729
+        },
+        { "from": "Models/Avocado/LICENSE.md", "to": "licenses/map/LICENSE.md" }
+      ],
+      "license": { "spdx": "CC0-1.0", "notice": "licenses/map/LICENSE.md" }
+    }
+  ]
+}"#;
+
+fn make_example(root: &Path, relative: &str) {
+    let source = root.join(relative).join("src");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("user_project.hpp"), format!("// {relative}\n")).unwrap();
+}
+
+fn weave(arguments: &[&str], directory: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_weave"))
+        .args(arguments)
+        .current_dir(directory)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn new_from_a_folder_makes_a_project_for_each_example() {
+    let temporary = TestDirectory::new();
+    let examples = temporary.0.join("examples");
+    make_example(&examples, "grains/grains_open");
+    make_example(&examples, "grains/grains_cloud");
+    fs::create_dir(temporary.0.join("out")).unwrap();
+
+    let output = weave(&["new", "--from", "examples", "out"], &temporary.0);
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(text.matches("Project created:").count(), 2);
+    assert_eq!(
+        fs::read_to_string(temporary.0.join("out/grains_open/src/user_project.hpp")).unwrap(),
+        "// grains/grains_open\n"
+    );
+    assert!(
+        temporary
+            .0
+            .join("out/grains_cloud/CMakeLists.txt")
+            .is_file()
+    );
+}
+
+#[test]
+fn new_from_a_folder_names_one_example_and_keeps_an_unfetched_asset_list() {
+    let temporary = TestDirectory::new();
+    make_example(&temporary.0, "fx");
+    fs::write(temporary.0.join("fx/assets.json"), EXAMPLE_ASSETS).unwrap();
+    fs::write(temporary.0.join("fx/src/notes.txt"), "not code").unwrap();
+    fs::create_dir(temporary.0.join("out")).unwrap();
+
+    let output = weave(
+        &[
+            "new",
+            "--from",
+            "fx",
+            "out",
+            "--name",
+            "Mine",
+            "--no-assets",
+        ],
+        &temporary.0,
+    );
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("Assets not fetched"));
+    assert!(text.contains("Skipped 1 files"));
+    assert_eq!(
+        fs::read_to_string(temporary.0.join("out/Mine/assets.json")).unwrap(),
+        EXAMPLE_ASSETS
+    );
+    assert!(!temporary.0.join("out/Mine/data/textures").exists());
+    assert!(!temporary.0.join("out/Mine/src/notes.txt").exists());
+}
+
+#[test]
+fn new_from_a_folder_refuses_bad_input_and_leaves_nothing_behind() {
+    let temporary = TestDirectory::new();
+    make_example(&temporary.0, "examples/a");
+    make_example(&temporary.0, "examples/b");
+    fs::create_dir(temporary.0.join("out")).unwrap();
+    let out = temporary.0.join("out");
+    let cases: [&[&str]; 9] = [
+        &["new", "--from", "missing", "out"],
+        &["new", "--from"],
+        &["new", "--from", "examples", "--from", "examples", "out"],
+        &["new", "--from", "examples", "out", "--name", "Mine"],
+        &["new", "--from", "examples", "out", "elsewhere"],
+        &["new", "--from", "examples", "examples"],
+        &["new", "--from", "examples/a", "out", "--name", "bad name"],
+        &["new", "Mine", "out", "--no-assets"],
+        &["new", "Mine", "out", "--name", "Other"],
+    ];
+    for arguments in cases {
+        let output = weave(arguments, &temporary.0);
+        assert!(!output.status.success(), "{arguments:?} should fail");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("[Weave ERROR]"),
+            "{arguments:?}"
+        );
+        assert_eq!(
+            fs::read_dir(&out).unwrap().count(),
+            0,
+            "{arguments:?} left output behind"
+        );
+    }
+    assert!(!temporary.0.join("examples/examples").exists());
+}
+
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {

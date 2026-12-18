@@ -11,6 +11,7 @@ use crate::operations::project::{
     ProjectCreationResult, ProjectOptions, create_project_with_assets, validate_name,
 };
 use crate::operations::project_docs::fetch_project_docs;
+use crate::operations::project_from::{FolderRequest, create_from_folder};
 use crate::operations::project_options::{
     AgentSkill, ShaderConflictPolicy, apply_project_options, install_agent_skill,
 };
@@ -114,33 +115,47 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
     }
 
     match run_new(&arguments[1..]) {
-        Ok(result) => {
-            println!("Project created: {}", result.path.display());
-            if let Some(warning) = result.git_warning {
-                eprintln!("[Weave WARNING] {warning}");
-            }
+        Ok(created) => {
             let mut incomplete = false;
-            if let Some(warning) = result.asset_warning {
-                eprintln!("[Weave ERROR] {warning}");
-                incomplete = true;
-            }
-            if let Some(docs) = result.docs {
-                let docs_complete = match docs {
-                    Ok(report) => {
-                        println!("{}", report.message());
-                        report.complete()
-                    }
-                    Err(error) => {
-                        eprintln!("[Weave ERROR] {error}");
-                        false
-                    }
-                };
-                if !docs_complete {
-                    eprintln!(
-                        "[Weave ERROR] Retry documentation with Weave manage <project-dir> --fetch-docs."
-                    );
+            for result in created.projects {
+                println!("Project created: {}", result.path.display());
+                if let Some(warning) = result.git_warning {
+                    eprintln!("[Weave WARNING] {warning}");
+                }
+                if let Some(warning) = result.asset_warning {
+                    eprintln!("[Weave ERROR] {warning}");
                     incomplete = true;
                 }
+                if created.assets_kept && result.path.join("assets.json").is_file() {
+                    println!(
+                        "Assets not fetched. To fetch them: Weave manage \"{}\" --fetch-project-assets assets.json",
+                        result.path.display()
+                    );
+                }
+                if let Some(docs) = result.docs {
+                    let docs_complete = match docs {
+                        Ok(report) => {
+                            println!("{}", report.message());
+                            report.complete()
+                        }
+                        Err(error) => {
+                            eprintln!("[Weave ERROR] {error}");
+                            false
+                        }
+                    };
+                    if !docs_complete {
+                        eprintln!(
+                            "[Weave ERROR] Retry documentation with Weave manage <project-dir> --fetch-docs."
+                        );
+                        incomplete = true;
+                    }
+                }
+            }
+            if created.skipped > 0 {
+                println!(
+                    "Skipped {} files in src and the shader folder that are not C++ sources or shaders.",
+                    created.skipped
+                );
             }
             if incomplete {
                 ExitCode::FAILURE
@@ -269,11 +284,23 @@ fn read_linux_install_password(
     Ok(Some(password))
 }
 
-fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
+/// Projects made by `new`, and what was left out of them.
+struct CreatedProjects {
+    projects: Vec<ProjectCreationResult>,
+    /// Files in an example folder that were not read.
+    skipped: usize,
+    /// The example's asset list was kept in the project without being fetched.
+    assets_kept: bool,
+}
+
+fn run_new(arguments: &[String]) -> Result<CreatedProjects, String> {
     let mut name = None;
     let mut destination = None;
     let mut options = ProjectOptions::default();
     let mut asset_ids = Vec::new();
+    let mut folder: Option<&String> = None;
+    let mut chosen_name: Option<&String> = None;
+    let mut no_assets = false;
 
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
@@ -285,11 +312,43 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
             "--fetch-assets" => options.fetch_assets = true,
             "--fetch-docs" => options.fetch_docs = true,
             "--asset" => asset_ids.push(arguments.next().ok_or("Missing ID for --asset")?.clone()),
+            "--from" => {
+                if folder.is_some() {
+                    return Err("Specify --from once.".to_owned());
+                }
+                folder = Some(arguments.next().ok_or("Missing folder for --from")?);
+            }
+            "--name" => {
+                if chosen_name.is_some() {
+                    return Err("Specify --name once.".to_owned());
+                }
+                chosen_name = Some(arguments.next().ok_or("Missing name for --name")?);
+            }
+            "--no-assets" => no_assets = true,
             value if value.starts_with('-') => return Err(format!("Unknown option: {value}")),
             value if name.is_none() => name = Some(value),
             value if destination.is_none() => destination = Some(value),
             value => return Err(format!("Unexpected argument: {value}")),
         }
+    }
+
+    if let Some(folder) = folder {
+        return run_new_from(
+            folder,
+            chosen_name,
+            name.or(destination).map(|value| value.to_string()).as_ref(),
+            if name.is_some() && destination.is_some() {
+                Some("Weave new --from <folder> [destination]: give at most one destination.")
+            } else {
+                None
+            },
+            options,
+            &asset_ids,
+            no_assets,
+        );
+    }
+    if chosen_name.is_some() || no_assets {
+        return Err("--name and --no-assets need --from <folder>.".to_owned());
     }
 
     let name = name.ok_or_else(|| {
@@ -303,7 +362,47 @@ fn run_new(arguments: &[String]) -> Result<ProjectCreationResult, String> {
     validate_name(name).map_err(|error| error.to_string())?;
     let destination = resolve_selected_directory(&destination)?;
     create_project_with_assets(name, &destination, options, selected.as_deref())
+        .map(|result| CreatedProjects {
+            projects: vec![result],
+            skipped: 0,
+            assets_kept: false,
+        })
         .map_err(|error| error.to_string())
+}
+
+/// `Weave new --from <folder> [destination]`: a project for each example in the folder.
+fn run_new_from(
+    folder: &str,
+    name: Option<&String>,
+    destination: Option<&String>,
+    extra_destination: Option<&str>,
+    options: ProjectOptions,
+    asset_ids: &[String],
+    no_assets: bool,
+) -> Result<CreatedProjects, String> {
+    if let Some(message) = extra_destination {
+        return Err(message.to_owned());
+    }
+    let destination = match destination {
+        Some(path) => Path::new(path).to_path_buf(),
+        None => std::env::current_dir().map_err(|error| error.to_string())?,
+    };
+    let destination = resolve_selected_directory(&destination)?;
+    let installed = selected_assets(options.fetch_assets, None, asset_ids)?.unwrap_or_default();
+    let made = create_from_folder(FolderRequest {
+        folder: Path::new(folder),
+        name: name.map(String::as_str),
+        destination: &destination,
+        options,
+        fetch_listed: !no_assets,
+        installed,
+    })
+    .map_err(|error| error.to_string())?;
+    Ok(CreatedProjects {
+        projects: made.projects,
+        skipped: made.skipped,
+        assets_kept: no_assets,
+    })
 }
 
 fn read_agent_skill(
@@ -714,7 +813,7 @@ fn print_usage() {
 }
 
 fn usage_text() -> &'static str {
-    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --fetch-project-assets <file> Use a project asset manifest\n  --list-assets           List assets without fetching them\n  --tag <tag>             Show only assets with this tag in --list-assets\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
+    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave new --from <folder> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code configuration\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --from <folder>         Make a project from an example folder, or one for each example in it\n  --name <name>           Name the project when the folder is one example (default: its folder name)\n  --no-assets             Keep the folder's assets.json but do not fetch what it lists\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --fetch-project-assets <file> Use a project asset manifest\n  --list-assets           List assets without fetching them\n  --tag <tag>             Show only assets with this tag in --list-assets\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
 }
 
 #[cfg(test)]

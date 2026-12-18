@@ -60,6 +60,12 @@ impl Display for ProjectCreationError {
 
 impl Error for ProjectCreationError {}
 
+impl ProjectCreationError {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
 impl From<io::Error> for ProjectCreationError {
     fn from(error: io::Error) -> Self {
         Self(error.to_string())
