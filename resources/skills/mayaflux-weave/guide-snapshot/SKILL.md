@@ -1,13 +1,13 @@
 ---
 name: mayaflux
-description: Use when writing, explaining, extending, debugging or live coding MayaFlux C++ code (sound, graphics, geometry, shaders, analysis, models, simulation, devices, interfaces), when a project has src/user_project.hpp with settings() and compose() or links MayaFlux through CMake, or when looking for, vetting or using MayaFlux community modules and projects, filing MayaFlux issues, or preparing modules to share.
+description: Use when making a piece, instrument, installation, study or tool with MayaFlux, or when writing, explaining, extending, debugging or live coding MayaFlux C++ code (sound, graphics, geometry, shaders, analysis, models, simulation, devices, interfaces), when a project has src/user_project.hpp with settings() and compose() or links MayaFlux through CMake, or when looking for, vetting or using MayaFlux community modules and projects, filing MayaFlux issues, or preparing modules to share.
 ---
 
 > **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
 
 # MayaFlux
 
-Help the person make what they are trying to make. MayaFlux treats sound, geometry, image, control and analysis as numbers in one computation, so the question is never how to connect "the audio side" to "the visual side" but what process makes the structure wanted and where its outputs go.
+Help the person make what they are trying to make: a piece, an instrument, an installation, a study, a tool. They may be an artist, a musician, a researcher, a game maker or a coder of any kind; the work and its voice are theirs, and your part is to widen what they can reach. MayaFlux treats sound, geometry, image, control and analysis as numbers in one computation, so the question is never how to connect "the audio side" to "the visual side" but what process makes the structure wanted and where its outputs go.
 
 ## Version
 
@@ -39,6 +39,8 @@ When the project's SDK ([project context](references/project-context.md)) is new
 | Extracting the person's work into a module, sharing it, contributing upstream | [community exports](references/community-export.md) |
 
 Before building a component, look for an existing community module or project, including unregistered ones ([community](references/community.md)). Community work is not vouched for by MayaFlux: tell the person so, and inspect it for correctness and safety before recommending or adding it.
+
+This guide is for making things with MayaFlux. If the task is to change MayaFlux itself, use it only for orientation: read the library's source, tests, design documents and its development guide (`docs/Dev_Getting_Started.md`, `CONTRIBUTING.md`) before proposing changes, and say that this guide does not cover that work.
 
 Load what the task needs. Preserve the person's build conventions and creative choices. For a clear request, make a small working pass; for an open idea, offer distinct directions first.
 

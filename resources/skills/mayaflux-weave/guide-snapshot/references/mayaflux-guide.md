@@ -8,7 +8,7 @@ Read the first four parts before writing any code. Return to the rest as the wor
 
 ## 1. What this is
 
-MayaFlux is a C++20/23 framework for real-time computation built around one numerical substrate. Sound, geometry, image, control, simulation state and analysis records are data with structure, and they acquire a sensory identity only when a speaker or a display demands one.
+MayaFlux is a C++20/23 framework for real-time computation. It is not an audio library with a renderer, a creative coding toolkit with sound, or a game engine. It is one numerical substrate. Sound, geometry, image, control, simulation state and analysis records are data with structure, and they acquire a sensory identity only when a speaker or a display demands one.
 
 Because nothing outranks anything else, the same project can be a game or the editor you make it in, an audio workstation or a video editor, a single artwork or an installation, an instrument that keeps growing, or a data analysis engine on the GPU. No window is the main window. No clock is the master clock.
 
@@ -146,6 +146,16 @@ Your memory of this library is likely absent or wrong. Read before you write. Fo
 | Engine configuration | `Settings.md` |
 | Reading and writing files of every kind | `IO-Guide.md` |
 | Granular work from capture to a rendered lane | `Granular-Guide.md` |
+
+### The wider world
+
+- Website: https://mayaflux.org
+- Personas, for how thinking changes: https://mayaflux.org/personas/
+- Coming from Pure Data, Max or openFrameworks: https://mayaflux.org/onboarding/
+- The rendering model argued in full: https://mayaflux.org/onboarding/openframeworks/rendering-model/
+- Tutorials: https://mayaflux.org/tutorials/
+- API reference: https://mayaflux.github.io/MayaFlux/
+- Complete works with source, and community modules that may already hold what is needed: see [community](community.md).
 
 ## 8. Weave, and the project in front of you
 

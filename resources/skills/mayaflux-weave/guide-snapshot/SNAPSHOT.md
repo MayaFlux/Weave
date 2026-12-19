@@ -3,7 +3,7 @@
 **THIS COPY MAY LAG BEHIND THE GUIDE.** It ships inside Weave so the guide works without a network.
 
 - Source: https://github.com/MayaFlux/autonomous-guide
-- Revision: 89b7738e4e0a9a1da403f8d328ebccf80a10b518
+- Revision: 1e778474bfac6241db62129a9224845aaae08de3
 - Copied: 2026-12-19
 
 Prefer an installed `mayaflux` skill, or fetch the current guide as the Weave skill's `SKILL.md` describes.
