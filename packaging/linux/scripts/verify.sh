@@ -58,7 +58,26 @@ run_package_case() {
     grep -q 'Weave install-cli' "$case_dir/help.txt" || fail "$case_name is missing CLI setup command"
     "$launcher" new PackageSmoke "$case_dir/projects" --with-agent-skill codex
     local skill="$project/.agents/skills/mayaflux-weave"
-    [[ -s "$skill/SKILL.md" && -s "$skill/references/host-setup.md" && -s "$skill/references/project-workflows.md" && -s "$skill/references/mayaflux-guide.md" ]] \
+    [[ -s "$skill/SKILL.md" \
+        && -s "$skill/references/host-setup.md" \
+        && -s "$skill/references/project-workflows.md" \
+        && -s "$skill/scripts/fetch-guide.sh" \
+        && -s "$skill/scripts/fetch-guide.ps1" \
+        && -s "$skill/guide-snapshot/SKILL.md" \
+        && -s "$skill/guide-snapshot/SNAPSHOT.md" \
+        && -s "$skill/guide-snapshot/references/api-essentials.md" \
+        && -s "$skill/guide-snapshot/references/community.md" \
+        && -s "$skill/guide-snapshot/references/community-export.md" \
+        && -s "$skill/guide-snapshot/references/compute-and-analysis.md" \
+        && -s "$skill/guide-snapshot/references/creative-projects.md" \
+        && -s "$skill/guide-snapshot/references/diagnostics-and-issues.md" \
+        && -s "$skill/guide-snapshot/references/graphics.md" \
+        && -s "$skill/guide-snapshot/references/input-interface-network.md" \
+        && -s "$skill/guide-snapshot/references/live-coding.md" \
+        && -s "$skill/guide-snapshot/references/mayaflux-guide.md" \
+        && -s "$skill/guide-snapshot/references/project-context.md" \
+        && -s "$skill/guide-snapshot/references/verifying-a-piece.md" \
+        && -s "$skill/guide-snapshot/scripts/measure_audio.py" ]] \
         || fail "$case_name bundled agent skill is incomplete"
     [[ -s "$project/CMakeLists.txt" && -s "$project/src/main.cpp" ]] \
         || fail "$case_name project creation or templates failed"

@@ -28,7 +28,9 @@ impl FromStr for AgentSkill {
 }
 
 impl AgentSkill {
-    fn directory(self) -> PathBuf {
+    pub(crate) const ALL: [Self; 3] = [Self::Codex, Self::Claude, Self::Copilot];
+
+    pub(crate) fn directory(self) -> PathBuf {
         let location = match self {
             Self::Codex => ".agents",
             Self::Claude => ".claude",
@@ -96,7 +98,7 @@ fn verify_installed(directory: &Path) -> Result<bool, ProjectOptionError> {
             && fs::read_to_string(&file)?.lines().eq(contents.lines());
         if !matches_bundle {
             return Err(ProjectOptionError::Failure(format!(
-                "Existing skill file differs, is missing, or is not a regular file: {}. Move the existing skill folder aside before installing the bundled version.",
+                "Existing skill file differs, is missing, or is not a regular file: {}. Review stock skill updates with Weave manage <project> --refresh, or move the existing skill folder aside to install a fresh copy.",
                 file.display(),
             )));
         }

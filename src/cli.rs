@@ -604,8 +604,15 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         }
         let project = resolve_selected_directory(project_path)?;
         let preview = project_refresh::preview(&project)?;
+        for notice in &preview.notices {
+            println!("{notice}");
+        }
         if preview.files.is_empty() {
-            println!("All refreshable project files match the current Weave templates.");
+            if preview.notices.is_empty() {
+                println!("All refreshable project files match the current Weave templates.");
+            } else {
+                println!("No bundled project file updates are pending.");
+            }
             return Ok(());
         }
         for file in &preview.files {

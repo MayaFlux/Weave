@@ -285,10 +285,22 @@ fn register_refresh(window: &MainWindow, controller: &GuiController) {
                 worker.complete(ticket.id, move |window| match result {
                     Ok(preview) if preview.files.is_empty() => publish_result(
                         window,
-                        ResultKind::Success,
-                        "Project files are current",
-                        "All refreshable files already match the current Weave templates."
-                            .to_owned(),
+                        if preview.notices.is_empty() {
+                            ResultKind::Success
+                        } else {
+                            ResultKind::Warning
+                        },
+                        if preview.notices.is_empty() {
+                            "Project files are current"
+                        } else {
+                            "Project files checked"
+                        },
+                        if preview.notices.is_empty() {
+                            "All refreshable files already match the current Weave templates."
+                                .to_owned()
+                        } else {
+                            preview.notices.join("\n")
+                        },
                     ),
                     Ok(preview) => {
                         let choices = preview
@@ -305,6 +317,7 @@ fn register_refresh(window: &MainWindow, controller: &GuiController) {
                             })
                             .collect::<Vec<_>>();
 
+                        window.set_refresh_notices(preview.notices.join("\n").into());
                         presentation.store_refresh_preview(preview);
                         window.set_refresh_files(
                             std::rc::Rc::new(slint::VecModel::from(choices)).into(),

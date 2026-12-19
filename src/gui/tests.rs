@@ -64,6 +64,7 @@ fn selecting_a_new_project_discards_its_previous_refresh_preview() {
     state.store_refresh_preview(crate::operations::project_refresh::RefreshPreview {
         project: PathBuf::from("first"),
         files: Vec::new(),
+        notices: Vec::new(),
     });
     state.select_project(PathBuf::from("second"));
     assert_eq!(state.selected_project(), Some(Path::new("second")));

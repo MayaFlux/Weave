@@ -64,7 +64,26 @@ try {
     $project = Join-Path $projects 'PackageSmoke'
     Invoke-PackagedCli @('manage',$project,'--with-agent-skill','claude') | Write-Host
     $skill = Join-Path $project '.claude/skills/mayaflux-weave'
-    foreach ($resource in @('SKILL.md','references/host-setup.md','references/project-workflows.md','references/mayaflux-guide.md')) {
+    foreach ($resource in @('SKILL.md',
+        'references/host-setup.md',
+        'references/project-workflows.md',
+        'scripts/fetch-guide.sh',
+        'scripts/fetch-guide.ps1',
+        'guide-snapshot/SKILL.md',
+        'guide-snapshot/SNAPSHOT.md',
+        'guide-snapshot/references/api-essentials.md',
+        'guide-snapshot/references/community.md',
+        'guide-snapshot/references/community-export.md',
+        'guide-snapshot/references/compute-and-analysis.md',
+        'guide-snapshot/references/creative-projects.md',
+        'guide-snapshot/references/diagnostics-and-issues.md',
+        'guide-snapshot/references/graphics.md',
+        'guide-snapshot/references/input-interface-network.md',
+        'guide-snapshot/references/live-coding.md',
+        'guide-snapshot/references/mayaflux-guide.md',
+        'guide-snapshot/references/project-context.md',
+        'guide-snapshot/references/verifying-a-piece.md',
+        'guide-snapshot/scripts/measure_audio.py')) {
         $path = Join-Path $skill $resource
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or !(Get-Item -LiteralPath $path).Length) {
             throw "Bundled agent skill is incomplete: $resource"

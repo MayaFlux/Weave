@@ -1,26 +1,34 @@
 ---
 name: mayaflux-weave
-description: Use when creating, building, refreshing, or diagnosing a MayaFlux project with Weave, setting up its shell environment or dependencies, creating and adding community modules and assets, or finding MayaFlux documentation and version-matched API examples.
+description: Use when installing MayaFlux, creating, building, validating, running, refreshing or managing a Weave project, fetching assets or documentation, enabling live coding or shader sources, fixing shell or package setup, or scaffolding community modules with the Weave tool, and for MayaFlux C++ code in a Weave project when no `mayaflux` skill is installed.
 ---
 
-# MayaFlux Weave
+# Weave
 
-Use Weave for project and installation operations. For MayaFlux API questions, identify the project's configured build and read `MayaFlux_DIR` from its `CMakeCache.txt`. Use the installation's `share/MayaFlux/.version` or its `MayaFluxConfigVersion.cmake`, then consult the matching headers and guides. `Weave --package-info` identifies Weave itself.
+Weave installs MayaFlux, creates projects and maintains them. It is one download with a desktop app and a command line. This skill covers Weave itself; MayaFlux programming is covered by the MayaFlux autonomous guide.
 
-## Find the CLI
+## MayaFlux code: use the guide
 
-Use the capital W. Check `Weave --package-info` and top-level `Weave --help`. Help listing `update` without `manage` identifies the legacy CLI. If PATH resolves to the legacy CLI, call the packaged executable by its full path. On macOS try `/Applications/Weave.app/Contents/MacOS/Weave`; on Linux or Windows use the downloaded AppImage or EXE. Weave 0.6.0 may reject subcommand help, so use top-level help to verify flags. If the package cannot be found, use the project's bundled diagnostic scripts where available or locate the [official download](https://github.com/MayaFlux/Weave/releases).
+The MayaFlux guide lives at https://github.com/MayaFlux/autonomous-guide and is updated independently of Weave. Getting it is your job, not the person's:
 
-## Pick the relevant instructions
+1. **Fetch or refresh it yourself** at the start of MayaFlux work in a session. Run the script beside this file; it needs only `curl` and `tar` (or PowerShell), installs the guide as the `mayaflux` skill next to this one, does nothing when it is already current, and never touches a `mayaflux` folder that was put there by hand:
+   - macOS and Linux: `bash <this skill's folder>/scripts/fetch-guide.sh`
+   - Windows: `powershell -ExecutionPolicy Bypass -File <this skill's folder>\scripts\fetch-guide.ps1`
 
-- [Host setup and shell diagnostics](references/host-setup.md) covers MayaFlux installation and repair, macOS Homebrew and `ZDOTDIR`, Windows WinGet packages and the x64 toolchain, and how to compare persisted settings with an editor or terminal's environment.
-- [Project and community workflows](references/project-workflows.md) covers create, configure, build, refresh, Lila, shaders, asset downloads and reuse, and scaffolding, testing, and adding community modules.
-- [MayaFlux AI guide](references/mayaflux-guide.md) covers how to design with MayaFlux, find the right API, and verify it against the version in the user’s project. Read it before writing MayaFlux project code.
+   This is part of using this skill. Do not ask the person for confirmation unless they told you to confirm such steps or your own permission settings with them require it. Mention the result in one line of your reply (installed, updated or current).
+2. **Read `../mayaflux/SKILL.md`** (the folder beside this skill) and follow it for all MayaFlux code. A skill installed during the session may not be loaded automatically, so open the file directly.
+3. **Without a network, or if the script fails**, read the bundled copy, [guide-snapshot/SKILL.md](guide-snapshot/SKILL.md). **It is a snapshot shipped with this Weave release and MAY LAG BEHIND the guide.** [guide-snapshot/SNAPSHOT.md](guide-snapshot/SNAPSHOT.md) records which revision it is. Say in your reply that you used the snapshot.
 
-## Validate and diagnose
+The script takes an optional branch or tag of the guide repository (for example the tag matching an older SDK, `v<mayaflux version>-<n>`); the default is `main`, which targets the newest stable MayaFlux.
 
-1. For setup problems, run `Weave manage <project> --validate` on the trusted project and read its `[FIX]` lines. Distinguish findings from an inability to launch validation. The script checks project files and host tools before any build is needed.
-2. For runtime problems, read existing `mayaflux_run.txt` and `data/log/mayaflux_report.log` first. When asked to run the already built project, use `Weave manage <project> --run-report` with `--configuration`, `--executable`, or `--mayaflux-root` as needed. It launches from the project root. For an editor or manual launch, verify the working directory before resolving relative paths.
-3. When Weave is unavailable, run the trusted project's `./validate.sh` or `./run-report.sh` on macOS and Linux or `.\validate.bat` or `.\run-report.bat` on Windows. Report the exact failed check, the selected executable or package path, and what the logs establish. A missing model does not establish the cause of an unrelated rendering failure.
+## Weave tasks
 
-Use the user's normal account for project commands. Install MayaFlux, change the CLI or persistent environment, or overwrite project files within the user's requested scope. Quote paths with spaces.
+- **Create, build, configure or manage a project**: [project workflows](references/project-workflows.md) (new projects, projects from example folders, assets, Lila, shaders, documentation, refresh, community modules).
+- **Install or repair MayaFlux, shell and package problems**: [host setup](references/host-setup.md).
+- **Validate a project or collect a run report**: `Weave manage <project> --validate` and `--run-report`; the guide's diagnostics reference explains what to look for.
+
+## Find the tool
+
+Use the capital-W `Weave` command; check `Weave --help` for the options this release has and `Weave --package-info` for its version. Lowercase `weave` is another program. If `Weave` is not on PATH, the packaged command is `/Applications/Weave.app/Contents/MacOS/Weave` on macOS, the downloaded AppImage or `~/.local/bin/Weave` on Linux, and the downloaded EXE or `%USERPROFILE%\.local\bin\Weave.exe` on Windows. Generated projects also build with plain CMake (`cmake --preset release`, `cmake --build --preset release`) and run from the project root (`./build/<Name>`).
+
+Work as the ordinary user. Do not stop to ask the person for confirmation unless they told you to confirm such steps or your permission settings with them require it; act, then say in your reply what you did. Some steps change more than the project (installing system tools or MayaFlux, changing the person's environment, publishing anything): name them clearly in your reply.

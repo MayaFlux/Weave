@@ -1,4 +1,6 @@
 //! Compare a project with Weave's current templates and replace selected files.
+mod agent_skills;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -25,6 +27,7 @@ pub struct RefreshFile {
 pub struct RefreshPreview {
     pub project: PathBuf,
     pub files: Vec<RefreshFile>,
+    pub notices: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -114,7 +117,13 @@ pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
             executable,
         });
     }
-    Ok(RefreshPreview { project, files })
+    let mut notices = Vec::new();
+    agent_skills::append_updates(&project, &mut files, &mut notices);
+    Ok(RefreshPreview {
+        project,
+        files,
+        notices,
+    })
 }
 
 pub fn apply(preview: &RefreshPreview, selected: &[PathBuf]) -> Result<RefreshResult, String> {
@@ -143,23 +152,16 @@ pub fn apply(preview: &RefreshPreview, selected: &[PathBuf]) -> Result<RefreshRe
             .ok_or_else(|| format!("File is not in the refresh preview: {}", relative.display()))?;
         changes.push(file);
     }
-    crate::filesystem::no_links(&preview.project)?;
-    for file in &changes {
-        let path = preview.project.join(&file.relative);
-        crate::filesystem::no_links(&path)?;
-        let current = match fs::read(&path) {
-            Ok(contents) => Some(contents),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
-        };
-        if current != file.original {
-            return Err(format!(
-                "{} changed since preview. Reopen Refresh Project Files.",
-                file.relative.display()
-            ));
-        }
-    }
-    let backup = preview.project.join(".weave-refresh-backups").join(format!(
+    verify_current(preview, &changes)?;
+    let backup_root = preview.project.join(".weave-refresh-backups");
+    crate::filesystem::no_links(&backup_root)?;
+    fs::create_dir_all(&backup_root).map_err(|error| error.to_string())?;
+    let _lock = crate::filesystem::FileLock::try_acquire(&backup_root.join(".refresh.lock"))
+        .map_err(|error| {
+            format!("Could not lock the project for refresh. Retry after the other refresh completes: {error}")
+        })?;
+    verify_current(preview, &changes)?;
+    let backup = backup_root.join(format!(
         "{}-{}",
         std::process::id(),
         crate::filesystem::unique_id()
@@ -235,6 +237,26 @@ pub fn apply(preview: &RefreshPreview, selected: &[PathBuf]) -> Result<RefreshRe
             .any(|file| file.original.is_some())
             .then_some(backup),
     })
+}
+
+fn verify_current(preview: &RefreshPreview, changes: &[&RefreshFile]) -> Result<(), String> {
+    crate::filesystem::no_links(&preview.project)?;
+    for file in changes {
+        let path = preview.project.join(&file.relative);
+        crate::filesystem::no_links(&path)?;
+        let current = match fs::read(&path) {
+            Ok(contents) => Some(contents),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("Could not read {}: {error}", path.display())),
+        };
+        if current != file.original {
+            return Err(format!(
+                "{} changed since preview. Reopen Refresh Project Files.",
+                file.relative.display()
+            ));
+        }
+    }
+    agent_skills::verify_entry_dependencies(&preview.project, changes)
 }
 
 #[cfg(test)]
@@ -357,6 +379,157 @@ mod tests {
         assert_eq!(fs::read_link(&readme).unwrap(), outside);
         assert_eq!(fs::read_to_string(outside).unwrap(), "shared contents");
         assert!(!project.join(".weave-refresh-backups").exists());
+    }
+
+    #[test]
+    fn refresh_preserves_a_custom_entry_and_can_restore_a_missing_stock_entry() {
+        use crate::operations::project_options::AgentSkill;
+
+        let temporary = crate::filesystem::Temporary::create().unwrap();
+        let project = create_project(
+            "SkillDemo",
+            &temporary.0,
+            ProjectOptions {
+                agent_skill: Some(AgentSkill::Claude),
+                ..ProjectOptions::default()
+            },
+        )
+        .unwrap()
+        .path;
+        let entry = project.join(".claude/skills/mayaflux-weave/SKILL.md");
+        let reference = project
+            .join(".claude/skills/mayaflux-weave/guide-snapshot/references/project-context.md");
+        fs::write(&entry, "My own skill entry").unwrap();
+        fs::remove_file(&reference).unwrap();
+        let custom = preview(&project).unwrap();
+        assert!(custom.files.is_empty());
+        assert!(
+            custom
+                .notices
+                .iter()
+                .any(|message| message.contains("customized"))
+        );
+        assert_eq!(fs::read_to_string(&entry).unwrap(), "My own skill entry");
+        assert!(!reference.exists());
+
+        // A missing entry with recognizable stock references can be restored.
+        fs::remove_file(&entry).unwrap();
+        let missing = preview(&project).unwrap();
+        assert_eq!(missing.files.len(), 2);
+        assert!(missing.notices.is_empty());
+        let selected: Vec<PathBuf> = missing
+            .files
+            .iter()
+            .map(|file| file.relative.clone())
+            .collect();
+        apply(&missing, &selected).unwrap();
+        assert!(entry.is_file() && reference.is_file());
+        assert!(preview(&project).unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn skill_refresh_rejects_a_concurrent_apply_and_a_stale_preview() {
+        use crate::operations::project_options::AgentSkill;
+
+        let temporary = crate::filesystem::Temporary::create().unwrap();
+        let project = create_project(
+            "SkillDemo",
+            &temporary.0,
+            ProjectOptions {
+                agent_skill: Some(AgentSkill::Codex),
+                ..ProjectOptions::default()
+            },
+        )
+        .unwrap()
+        .path;
+        let entry = project.join(".agents/skills/mayaflux-weave/SKILL.md");
+        let older = include_bytes!("../../tests/fixtures/skills/v0.6.2-dev/SKILL.md");
+        fs::write(&entry, older).unwrap();
+        let before = preview(&project).unwrap();
+        assert_eq!(before.files.len(), 1);
+        let selected = vec![before.files[0].relative.clone()];
+        let backup_root = project.join(".weave-refresh-backups");
+        fs::create_dir(&backup_root).unwrap();
+        let lock = fs::File::create(backup_root.join(".refresh.lock")).unwrap();
+        lock.try_lock().unwrap();
+        assert!(apply(&before, &selected).unwrap_err().contains("lock"));
+        assert_eq!(fs::read(&entry).unwrap(), older);
+        drop(lock);
+
+        fs::write(&entry, "edited after preview").unwrap();
+        assert!(
+            apply(&before, &selected)
+                .unwrap_err()
+                .contains("changed since preview")
+        );
+        assert_eq!(fs::read_to_string(&entry).unwrap(), "edited after preview");
+    }
+
+    #[test]
+    fn skill_entry_update_requires_its_missing_references_to_be_selected() {
+        use crate::operations::project_options::AgentSkill;
+
+        let temporary = crate::filesystem::Temporary::create().unwrap();
+        let project = create_project(
+            "SkillDemo",
+            &temporary.0,
+            ProjectOptions {
+                agent_skill: Some(AgentSkill::Codex),
+                ..ProjectOptions::default()
+            },
+        )
+        .unwrap()
+        .path;
+        let entry = PathBuf::from(".agents/skills/mayaflux-weave/SKILL.md");
+        let reference = PathBuf::from(
+            ".agents/skills/mayaflux-weave/guide-snapshot/references/creative-projects.md",
+        );
+        let older = include_bytes!("../../tests/fixtures/skills/v0.6.2-dev/SKILL.md");
+        fs::write(project.join(&entry), older).unwrap();
+        fs::remove_file(project.join(&reference)).unwrap();
+
+        let before = preview(&project).unwrap();
+        let error = apply(&before, std::slice::from_ref(&entry)).unwrap_err();
+        assert!(error.contains("creative-projects.md"), "{error}");
+        assert_eq!(fs::read(project.join(&entry)).unwrap(), older);
+        assert!(!project.join(&reference).exists());
+        assert_eq!(
+            apply(&before, &[reference.clone(), entry])
+                .unwrap()
+                .replaced,
+            2
+        );
+        assert!(project.join(reference).is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_keeps_a_linked_skill_and_still_restores_other_project_files() {
+        use std::os::unix::fs::symlink;
+
+        let temporary = crate::filesystem::Temporary::create().unwrap();
+        let project = create_project("SkillDemo", &temporary.0, ProjectOptions::default())
+            .unwrap()
+            .path;
+        let external = temporary.0.join("shared skill");
+        fs::create_dir(&external).unwrap();
+        let older = include_bytes!("../../tests/fixtures/skills/v0.6.2-dev/SKILL.md");
+        fs::write(external.join("SKILL.md"), older).unwrap();
+        fs::create_dir_all(project.join(".agents/skills")).unwrap();
+        symlink(&external, project.join(".agents/skills/mayaflux-weave")).unwrap();
+        fs::remove_file(project.join("CMakePresets.json")).unwrap();
+
+        let before = preview(&project).unwrap();
+        assert!(
+            before
+                .notices
+                .iter()
+                .any(|message| message.contains("symbolic link"))
+        );
+        assert_eq!(before.files.len(), 1);
+        apply(&before, &[PathBuf::from("CMakePresets.json")]).unwrap();
+        assert_eq!(fs::read(external.join("SKILL.md")).unwrap(), older);
+        assert_eq!(fs::read_dir(&external).unwrap().count(), 1);
     }
 
     #[test]

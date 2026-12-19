@@ -249,11 +249,34 @@ fn cli_agent_skill_is_opt_in_for_new_projects() {
             fs::read(skill.join("SKILL.md")).unwrap(),
             include_bytes!("../resources/skills/mayaflux-weave/SKILL.md")
         );
-        assert!(skill.join("references/host-setup.md").is_file());
-        assert!(skill.join("references/project-workflows.md").is_file());
+        for reference in [
+            "references/host-setup.md",
+            "references/project-workflows.md",
+            "scripts/fetch-guide.sh",
+            "scripts/fetch-guide.ps1",
+            "guide-snapshot/SKILL.md",
+            "guide-snapshot/SNAPSHOT.md",
+            "guide-snapshot/references/api-essentials.md",
+            "guide-snapshot/references/community.md",
+            "guide-snapshot/references/community-export.md",
+            "guide-snapshot/references/compute-and-analysis.md",
+            "guide-snapshot/references/creative-projects.md",
+            "guide-snapshot/references/diagnostics-and-issues.md",
+            "guide-snapshot/references/graphics.md",
+            "guide-snapshot/references/input-interface-network.md",
+            "guide-snapshot/references/live-coding.md",
+            "guide-snapshot/references/mayaflux-guide.md",
+            "guide-snapshot/references/project-context.md",
+            "guide-snapshot/references/verifying-a-piece.md",
+            "guide-snapshot/scripts/measure_audio.py",
+        ] {
+            assert!(skill.join(reference).is_file(), "{reference}");
+        }
         assert_eq!(
-            fs::read(skill.join("references/mayaflux-guide.md")).unwrap(),
-            include_bytes!("../resources/skills/mayaflux-weave/references/mayaflux-guide.md"),
+            fs::read(skill.join("guide-snapshot/references/api-essentials.md")).unwrap(),
+            include_bytes!(
+                "../resources/skills/mayaflux-weave/guide-snapshot/references/api-essentials.md"
+            ),
         );
     }
 
@@ -2183,4 +2206,67 @@ fn cli_uses_a_linked_mayaflux_installation_for_assets_and_shaders() {
         error.contains("symbolic link") && error.contains("assets.json"),
         "{error}"
     );
+}
+
+#[test]
+fn cli_refresh_upgrades_a_stock_skill_and_keeps_edited_and_extra_files() {
+    let temporary = TestDirectory::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        .current_dir(&temporary.0)
+        .args(["new", "SkillDemo", "--with-agent-skill", "codex"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let project = temporary.0.join("SkillDemo");
+    let skill = project.join(".agents/skills/mayaflux-weave");
+    let entry = skill.join("SKILL.md");
+    let older = include_bytes!("fixtures/skills/v0.6.2-dev/SKILL.md");
+    fs::write(&entry, older).unwrap();
+    let missing = skill.join("guide-snapshot/references/creative-projects.md");
+    fs::remove_file(&missing).unwrap();
+    let edited = skill.join("references/host-setup.md");
+    fs::write(&edited, "Local design guidance").unwrap();
+    let extra = skill.join("my-notes.md");
+    fs::write(&extra, "Local notes").unwrap();
+
+    let run = |flag: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+            .arg("manage")
+            .arg(&project)
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let preview = run("--refresh");
+    assert!(preview.contains("SKILL.md") && preview.contains("creative-projects.md"));
+    assert!(preview.contains("locally edited skill file"));
+    assert_eq!(fs::read(&entry).unwrap(), older);
+    assert!(!missing.exists());
+
+    run("--refresh-apply");
+    assert_eq!(
+        fs::read(&entry).unwrap(),
+        include_bytes!("../resources/skills/mayaflux-weave/SKILL.md")
+    );
+    assert!(missing.is_file());
+    assert_eq!(
+        fs::read_to_string(&edited).unwrap(),
+        "Local design guidance"
+    );
+    assert_eq!(fs::read_to_string(&extra).unwrap(), "Local notes");
+    let backups = project.join(".weave-refresh-backups");
+    assert!(fs::read_dir(backups).unwrap().flatten().any(|candidate| {
+        fs::read(
+            candidate
+                .path()
+                .join(".agents/skills/mayaflux-weave/SKILL.md"),
+        )
+        .is_ok_and(|contents| contents == older)
+    }));
+
+    let updated = run("--refresh");
+    assert!(updated.contains("No bundled project file updates are pending"));
+    assert!(updated.contains("locally edited skill file"));
 }

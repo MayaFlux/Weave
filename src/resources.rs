@@ -163,8 +163,90 @@ pub(crate) const AGENT_SKILL_RESOURCES: &[(&str, &str)] = &[
         include_str!("../resources/skills/mayaflux-weave/references/project-workflows.md"),
     ),
     (
-        "references/mayaflux-guide.md",
-        include_str!("../resources/skills/mayaflux-weave/references/mayaflux-guide.md"),
+        "scripts/fetch-guide.sh",
+        include_str!("../resources/skills/mayaflux-weave/scripts/fetch-guide.sh"),
+    ),
+    (
+        "scripts/fetch-guide.ps1",
+        include_str!("../resources/skills/mayaflux-weave/scripts/fetch-guide.ps1"),
+    ),
+    (
+        "guide-snapshot/SKILL.md",
+        include_str!("../resources/skills/mayaflux-weave/guide-snapshot/SKILL.md"),
+    ),
+    (
+        "guide-snapshot/SNAPSHOT.md",
+        include_str!("../resources/skills/mayaflux-weave/guide-snapshot/SNAPSHOT.md"),
+    ),
+    (
+        "guide-snapshot/references/api-essentials.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/api-essentials.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/community.md",
+        include_str!("../resources/skills/mayaflux-weave/guide-snapshot/references/community.md"),
+    ),
+    (
+        "guide-snapshot/references/community-export.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/community-export.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/compute-and-analysis.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/compute-and-analysis.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/creative-projects.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/creative-projects.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/diagnostics-and-issues.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/diagnostics-and-issues.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/graphics.md",
+        include_str!("../resources/skills/mayaflux-weave/guide-snapshot/references/graphics.md"),
+    ),
+    (
+        "guide-snapshot/references/input-interface-network.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/input-interface-network.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/live-coding.md",
+        include_str!("../resources/skills/mayaflux-weave/guide-snapshot/references/live-coding.md"),
+    ),
+    (
+        "guide-snapshot/references/mayaflux-guide.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/mayaflux-guide.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/project-context.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/project-context.md"
+        ),
+    ),
+    (
+        "guide-snapshot/references/verifying-a-piece.md",
+        include_str!(
+            "../resources/skills/mayaflux-weave/guide-snapshot/references/verifying-a-piece.md"
+        ),
+    ),
+    (
+        "guide-snapshot/scripts/measure_audio.py",
+        include_str!("../resources/skills/mayaflux-weave/guide-snapshot/scripts/measure_audio.py"),
     ),
 ];
 
@@ -172,12 +254,13 @@ pub fn verify_embedded() -> Result<(), String> {
     let mut seen = std::collections::BTreeSet::new();
     for (relative, contents) in AGENT_SKILL_RESOURCES {
         crate::filesystem::validate_relative(Path::new(relative))?;
-        if contents.is_empty() {
+        if contents.is_empty() || !seen.insert(relative) {
             return Err(format!(
-                "Bundled agent skill resource is empty: {relative}."
+                "Bundled agent skill resource is empty or duplicated: {relative}."
             ));
         }
     }
+    seen.clear();
     for (relative, contents) in RESOURCES {
         crate::filesystem::validate_relative(Path::new(relative))?;
         if contents.is_empty() || !seen.insert(relative) {

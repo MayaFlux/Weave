@@ -77,6 +77,7 @@ export component MainWindow inherits Window {
     in-out property <bool> refresh_dialog_open: false;
     /// Preview entries retain the user's file selection until refresh is applied.
     in-out property <[RefreshChoice]> refresh_files;
+    in-out property <string> refresh_notices;
 
     // Run & Report inputs
     in-out property <bool> run_report_dialog_open: false;
@@ -379,6 +380,7 @@ export component MainWindow inherits Window {
 
         if root.refresh_dialog_open: RefreshProjectDialog {
             files: root.refresh_files;
+            notices: root.refresh_notices;
 
             toggle_file(index) => { root.toggle_refresh_file(index); }
             cancel => { root.refresh_dialog_open = false; }

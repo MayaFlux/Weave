@@ -230,6 +230,31 @@ pub fn unique_id() -> u128 {
     ((timestamp as u128) << 64) | (process << 32) | sequence
 }
 
+/// Holds an exclusive operation lock and releases it before closing the file.
+pub(crate) struct FileLock(fs::File);
+
+impl FileLock {
+    pub(crate) fn try_acquire(path: &Path) -> Result<Self, String> {
+        no_links(path)?;
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|error| error.to_string())?;
+        file.try_lock().map_err(|error| error.to_string())?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // A cloned or temporarily inherited descriptor can outlive this one.
+        // Release the lock explicitly before closing our descriptor.
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct Temporary(pub std::path::PathBuf);
 impl Temporary {
     pub fn create() -> Result<Self, String> {
@@ -499,5 +524,23 @@ mod tests {
         }
         let root = Fixture::new();
         assert!(safe_directory(&root.0).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn releasing_a_file_lock_allows_retry_even_if_the_descriptor_was_cloned() {
+        let temporary = Temporary::create().unwrap();
+        let path = temporary.0.join("fixture.lock");
+        let lock = FileLock::try_acquire(&path).unwrap();
+        let cloned = lock.0.try_clone().unwrap();
+        assert!(FileLock::try_acquire(&path).is_err());
+        drop(lock);
+        let next = FileLock::try_acquire(&path).unwrap();
+        drop(cloned);
+        drop(next);
     }
 }

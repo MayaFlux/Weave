@@ -1,10 +1,10 @@
 //! Refreshes the two project-local MayaFlux documentation snapshots independently.
 
 use super::assets::{AssetTransport, HostTransport, valid_path};
-use crate::filesystem::{self, Temporary};
+use crate::filesystem::{self, FileLock, Temporary};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -92,15 +92,7 @@ fn fetch_project_docs_using(
             root.display()
         )
     })?;
-    let lock_path = root.join(".weave-docs.lock");
-    filesystem::no_links(&lock_path)?;
-    let lock = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(lock_path)
-        .map_err(|error| format!("Could not open the documentation refresh lock: {error}"))?;
-    lock.try_lock().map_err(|error| {
+    let _lock = FileLock::try_acquire(&root.join(".weave-docs.lock")).map_err(|error| {
         format!(
             "Could not lock documentation for refresh. Retry when the other fetch finishes: {error}"
         )
