@@ -85,27 +85,31 @@ fn setup_adds_the_files_to_a_project_made_without_them_once() {
 
 #[test]
 fn setup_updates_untouched_old_files_and_keeps_edited_ones() {
-    let temporary = Temporary::create().unwrap();
-    let project = project(&temporary, false);
-    let vscode = project.join(".vscode");
-    fs::create_dir(&vscode).unwrap();
+    // A checkout on Windows turns the line endings of the embedded templates, and a
+    // project may have been written by a build with either ending.
     let settings =
-        include_str!("../../../resources/templates/project/vscode/previous/settings.json");
-    // A checkout on Windows may have turned the line endings.
-    fs::write(vscode.join("settings.json"), settings.replace('\n', "\r\n")).unwrap();
-    fs::write(vscode.join("tasks.json"), "{ \"mine\": true }").unwrap();
+        include_str!("../../../resources/templates/project/vscode/previous/settings.json")
+            .replace("\r\n", "\n");
+    for written in [settings.clone(), settings.replace('\n', "\r\n")] {
+        let temporary = Temporary::create().unwrap();
+        let project = project(&temporary, false);
+        let vscode = project.join(".vscode");
+        fs::create_dir(&vscode).unwrap();
+        fs::write(vscode.join("settings.json"), &written).unwrap();
+        fs::write(vscode.join("tasks.json"), "{ \"mine\": true }").unwrap();
 
-    let report = write_project_files(&project).unwrap();
+        let report = write_project_files(&project).unwrap();
 
-    assert_eq!(report.updated, [PathBuf::from(".vscode/settings.json")]);
-    assert_eq!(report.kept, [PathBuf::from(".vscode/tasks.json")]);
-    assert_eq!(report.added.len(), 2);
-    assert_eq!(
-        fs::read_to_string(vscode.join("tasks.json")).unwrap(),
-        "{ \"mine\": true }"
-    );
-    assert!(report.message().contains("tasks.json"));
-    assert!(report.message().contains("Refresh"));
+        assert_eq!(report.updated, [PathBuf::from(".vscode/settings.json")]);
+        assert_eq!(report.kept, [PathBuf::from(".vscode/tasks.json")]);
+        assert_eq!(report.added.len(), 2);
+        assert_eq!(
+            fs::read_to_string(vscode.join("tasks.json")).unwrap(),
+            "{ \"mine\": true }"
+        );
+        assert!(report.message().contains("tasks.json"));
+        assert!(report.message().contains("Refresh"));
+    }
 }
 
 #[test]
