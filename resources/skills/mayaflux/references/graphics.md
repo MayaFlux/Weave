@@ -46,17 +46,77 @@ Coordinates: with no view transform, geometry is in normalized device coordinate
 ## Images, video, camera, text
 
 ```cpp
-auto image = vega.read_image("data/photo.png") | Graphics;
+IO::ImageDecodeOptions photograph;
+photograph.encoding = IO::ColorEncoding::Srgb;
+auto image = vega.read_image("data/photo.png", photograph) | Graphics;
 image->setup_rendering({ .target_window = window });
 ```
 
-- `vega.read_image()` with no path opens a dialog; `choose_image()` returns a `TextureBuffer` whose `get_pixel_data()` and `get_width()` give CPU pixels for analysis.
+- `vega.read_image()` with no path opens a dialog; `choose_image(options)` returns a `TextureBuffer` whose `get_pixel_data()` and `get_width()` give CPU pixels for analysis.
 - `TextureBuffer(w, h, ImageFormat, pixels)`: `set_pixel_data(data, size)` re-uploads; `set_gpu_texture(image)` swaps in a GPU image. Its fragment shader samples `texSampler` at set 0 binding 1; `additional_textures` take bindings 2, 3 and so on. Only TRIANGLE_STRIP topology.
 - Video: `auto [film, sound] = choose_video({ .target_width = 640, .target_height = 360 }); film->set_looping(true); auto frames = get_io_manager()->hook_video_container_to_buffer(film);` then `frames->setup_rendering({ .target_window = window })`. A video buffer removes itself at the end unless looping.
 - Camera: `vega.read_camera()` (picker) `| Graphics`, then `get_associated_buffer` for the buffer to render.
-- Layered history of frames: `create_chimera({ .width, .height, .ring_frames }, { .target_window = window, .fragment_shader = "layers.frag.spv" })`, then `builder.layer().from(collection).lag(seconds)` per layer and `store(builder.start())`. The fragment shader reads a `sampler2DArray` at binding 1 and a push block with a buffer reference to layer weights.
+- Layered history of frames: `create_chimera`, see [below](#a-history-of-frames).
 - Text: `vega.GlyphGeometryNode(text)` for outlines as geometry; the `Portal::Text` press functions for text as an image (see `Portal-Text.md`).
 - Procedural pixels: `vega.ProceduralTextureNode(w, h, fn)` in `vega.NodeTextureBuffer(node)`.
+
+## Colour encoding
+
+The window surface is sRGB by default, so a fragment shader writes linear light and the hardware encodes it. Feed it encoded values unchanged and they are encoded twice, which looks pale and washed out.
+
+- `read_image` and `choose_image` default to `IO::ColorEncoding::Linear`, which stores the file's values as they are. A photograph, painting or scan is sRGB: pass `Srgb` as above. Keep `Linear` for images that are data (masks, heights, normal maps).
+- Video and camera frames are stored as `RGBA8_SRGB`, and decoded by the sampler, only when the source declares the sRGB transfer function. Most arrive as `RGBA8` still encoded. A shader of your own that samples such a frame and writes it to the window should decode first:
+
+```glsl
+vec3 decode_srgb(vec3 encoded)
+{
+    vec3 low = encoded / 12.92;
+    vec3 high = pow(max((encoded + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
+    return mix(high, low, lessThanEqual(encoded, vec3(0.04045)));
+}
+```
+
+## A history of frames
+
+`create_chimera` builds the layers of one array image, each fed by a still, a GPU image or a moment of a recording, and draws them with your fragment shader. To keep a film's or a camera's past, record its buffer into a `TextureCollection` and read layers from that:
+
+```cpp
+auto [film, sound] = choose_video({ .target_width = 640, .target_height = 360 });
+if (!film) {
+    return;
+}
+film->set_looping(true);
+auto frames = get_associated_buffer(film | Graphics);
+
+auto past = std::make_shared<Kakshya::TextureCollection>(
+    Kakshya::TextureCollectionSpec { .width = 640, .height = 360, .ring_layers = 360 });
+
+auto builder = create_chimera(
+    { .width = 640, .height = 360, .ring_frames = 2 },
+    { .target_window = window, .fragment_shader = "layers.frag.spv" });
+builder.record(Kriya::BufferOperation::capture_to_collection(frames, past));
+builder.layer().from(past).lag(0.0);
+builder.layer().from(past).speed(0.0);
+
+auto reader = Kriya::Course::create(60.0,
+    Kriya::CourseSetting { .speed = 0.5, .in = 1.0, .out = 3.0, .edge = Kriya::CourseEdge::PingPong });
+
+builder.every(1.0 / 60.0, [past, reader](Kriya::Chimera& set) {
+    const double newest = past->get_write_head() / 60.0;
+    const auto step = reader->advance();
+    if (step && newest > 3.0) {
+        set.cut(1, std::max(newest - step->time, 2.0 / 60.0));
+    }
+});
+
+store(builder.start());
+window->show();
+```
+
+- Include `MayaFlux/Kakshya/Source/TextureCollection.hpp`. `ring_frames` is the number of layers. `ring_layers` is how much past is kept (360 frames is six seconds at 60); leave it zero for a collection that fills once, up to `max_bytes`, and then stops.
+- A layer reads at a `lag` in seconds behind the newest frame (a number or a `Kinesis::TimeMap`) or plays freely at a `speed`. `Chimera::cut` jumps it, `level` weights it, `params` passes four numbers to the shader.
+- A `Kriya::Course` is one traversal of a source in time: a speed, a range and an edge rule (`Once`, `Hold`, `Loop`, `PingPong`). It reads nothing itself: call `advance()` once a step and use the time it returns. Speed, range, seeks and `follow(other, offset)` can be written from any thread.
+- The shader reads a `sampler2DArray` at set 0 binding 1, a push block holding a buffer reference to the layer weights, then the layer count and mode, and the per-layer data at set 1 binding 0. Show the window after the builder has started.
 
 ## Image targets and multiple passes
 
@@ -69,7 +129,7 @@ image->setup_rendering({ .target_window = window });
 - Prefer the `.spv` name. A name without it (`"glow.frag"`) is compiled from GLSL at run time; that works for a self-contained shader, but in a packaged SDK the runtime compiler cannot find the library's include folder, so any `#include` fails there while the CMake-compiled `.spv` of the same file works.
 - To use the library's GLSL headers (`include/lighting.glsl`, `include/noise.glsl`, `include/map_uvs.glsl`, ...), copy the needed files from `<prefix>/share/MayaFlux/src/shaders/include/` into `data/shaders/include/` and write `#include "include/noise.glsl"` with `#extension GL_GOOGLE_include_directive : enable`. The project's glslc already searches `data/shaders` and `data/shaders/include`. Do not edit the CMake for this. `--copy-shader-sources` copies every library shader, which then compile in the project and shadow the library's; it is not the way to get only the headers.
 - Vertex shaders receive set 0 binding 0 `uniform RenderTransformBlock { mat4 view; mat4 projection; mat4 geometry; }`. Point vertex inputs: location 0 position, 1 color, 2 size, 3 uv. Read the matching library shader in `share/MayaFlux/src/shaders/` before writing a replacement so inputs and bindings line up.
-- The library's lit shaders own specialization constants 9 to 12 and 18; use other ids for your own.
+- The renderer writes specialization constants 0 and 1 on every render pipeline, and the library's shaders and includes use ids up to 20. Start your own at 32.
 - Shader edits are picked up by rebuilding; `hot_reload_shader()` on a processor reloads at run time.
 
 ## Saving what is drawn

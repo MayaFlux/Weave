@@ -148,7 +148,7 @@ Your memory of this library is likely absent or wrong. Read before you write. Fo
 ### The wider world
 
 - Website: https://mayaflux.org
-- Personas, for how thinking changes: https://mayaflux.org/personas/
+- Personas, for how thinking changes, with complete working programs for musicians and visual artists ([which page holds what](creative-projects.md#working-programs-from-the-website)): https://mayaflux.org/personas/
 - Coming from Pure Data, Max or openFrameworks: https://mayaflux.org/onboarding/
 - The rendering model argued in full: https://mayaflux.org/onboarding/openframeworks/rendering-model/
 - Tutorials: https://mayaflux.org/tutorials/
@@ -207,6 +207,6 @@ The library already has hooks for most moments (`on_tick`, `on_impulse`, `on_cha
 
 When something they made or found would help others, say so once and offer to prepare it. Whether to share is their call.
 
-**The person is the author.** MayaFlux welcomes work made with AI help, but a human must author, review and submit it and answers for it. Read the current contribution rules of the intended repository before preparing or submitting material.
+**The person is the author.** MayaFlux welcomes work made with assistance, but a human must author, review and submit it and answers for it. Read the current contribution rules of the intended repository before preparing or submitting material.
 
 For a bug or framework contribution, use [diagnostics and issues](diagnostics-and-issues.md). For an interesting reusable component or a complete piece they want to share, follow [community exports](community-export.md). Building the library itself uses the upstream development guide and its tests. Keep the user’s authorship, tested behavior, and real-time constraints central to the contribution.

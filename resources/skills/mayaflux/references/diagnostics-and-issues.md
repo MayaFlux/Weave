@@ -8,7 +8,7 @@ Start with the user's symptom, the command or action that produced it, and the e
 
 | Stage | Evidence and next check |
 | --- | --- |
-| Installation or environment | Weave's installer-stage output, the active process environment, and the package's files. Compare the editor/agent environment with a suitable new terminal. |
+| Installation or environment | Weave's installer-stage output, the active process environment, and the package's files. Compare the environment of the editor or tool that ran it with a suitable new terminal. |
 | Project configuration | Actual CMake preset, cache, compiler, generator, imported MayaFlux targets, dependencies and errors from `find_package`. |
 | Compilation | First actionable compiler diagnostic, includes and declarations in the selected SDK, and the failing translation unit's flags. A newer online example may use an unavailable API. |
 | Linking or loading | The referenced symbol, the target providing it, architecture, configuration and shared dependency paths. Compare headers and linked package version. |

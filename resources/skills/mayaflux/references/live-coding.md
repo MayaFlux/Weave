@@ -42,7 +42,7 @@ The session logs `start_session: running on <address>` when it is up.
 
 Each request is UTF-8 C++ text. The listener accumulates what it reads and treats a read that ends in a newline as one block, with trailing newlines trimmed. Reads are 16 KiB, so a larger block may split; blocks over 1 MiB are dropped. Each request gets one reply line: the evaluation's output (often an empty line) on success, or `{"status":"error","message":"..."}` on failure. Two control lines exist: `@ping` answers `{"status":"success","message":"pong"}`, and `@session <name>` labels the connection (it does not create a separate interpreter). Evaluated code's `stdout` stays in the program's own console; it is not sent back.
 
-Because the protocol is that small, an agent can evaluate code without an editor. For example, on macOS or Linux with Python's standard library:
+Because the protocol is that small, code can be evaluated without an editor. For example, on macOS or Linux with Python's standard library:
 
 ```python
 import os, socket, sys

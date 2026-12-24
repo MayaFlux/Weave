@@ -26,6 +26,28 @@ Include a minimal input that is available on the user's machine. For a problem i
 
 Build before claiming the example works. Run the relevant experiment when the user wants to see, hear or test it and the hardware is available. Keep audio levels modest during initial tests, especially for feedback or extreme transformations. Give the user the runnable file, the exact build/run command, what they can change and how the experiment was verified.
 
+## Working programs from the website
+
+The persona pages hold complete programs, with their shaders, written for MayaFlux 0.6. When the idea is near one, read it before writing from nothing: it shows the calls working together. Take the technique, and make the material and the choices the person's own.
+
+In a project that has fetched its docs ([project context](project-context.md)) a page is `docs/website/personas/<page>/index.md`. Otherwise it is `https://mayaflux.org/personas/<page>/index.md`.
+
+| Page | What its programs do |
+| --- | --- |
+| `musician_starting/familiar` | Oscillator, noise, envelope, filter, delay, clock, sequence, live input, each in a few lines |
+| `musician_starting/grains` | Cut a recording at its onsets, reorder and scatter it, answer a live voice |
+| `musician_starting/lines` | Reed pipe and string models on patterns of their own, form with event chains, Nexus regions |
+| `musician_starting/past` | Record into a ring and read it with moving taps that feed back |
+| `musician_starting/words` | Rewriting grammars and relation networks driving resonators |
+| `musician_starting/pictures` | A picture read as a spectrogram, or as patches of colour that each sound |
+| `visual_artist_starting/ghosts` | The past of a film held in layers and read by courses, steered by sound |
+| `visual_artist_starting/vision` | Vision models on camera or film: maps, outlines, grids of cells, pose |
+| `visual_artist_starting/form` | Surfaces from functions, instances, points that catch each other, mesh networks, materials |
+| `visual_artist_starting/influence` | One function read as light, height or sound, Nexus bodies, shadows |
+| `visual_artist_starting/motion` | Imported animation read at several times, smoke in a fluid volume, a skinned body from a function, bodies that a grammar writes and voices |
+
+A program on a page may need files or model assets that the page names, and settings it shows. A snippet may omit settings on purpose, since `mayaflux.json` can turn on audio input and input devices without a rebuild ([essentials](api-essentials.md)). Check that the project does one or the other.
+
 ## Examples to develop further
 
 The following small projects illustrate two readings of one numerical gesture. They use the MayaFlux 0.6.0 API as a starting point. Check the installed declarations before adapting them to a different SDK. Each block is a complete replacement for a scratch project's `src/user_project.hpp`.

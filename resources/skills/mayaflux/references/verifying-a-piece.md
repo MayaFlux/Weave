@@ -1,6 +1,6 @@
 # Verifying a piece without ears or eyes
 
-An agent cannot hear the speakers or see the window. A build proves the code compiles; it proves nothing about the sound or picture. Use these to turn the piece's output into numbers and files you can check, and say which checks you ran. When the work is meant to be heard or seen, ask the person to listen or look too, and keep levels low on the first run.
+You cannot hear the speakers or see the window from a terminal. A build proves the code compiles; it proves nothing about the sound or picture. Use these to turn the piece's output into numbers and files you can check, and say which checks you ran. When the work is meant to be heard or seen, ask the person to listen or look too, and keep levels low on the first run.
 
 ## Record the output and stop by itself
 
@@ -29,7 +29,7 @@ It prints duration, per channel peak, RMS, DC offset, clipped samples and the lo
 ## Check pictures
 
 - Save what a buffer or image target holds: `get_io_manager()->save_image(texture_buffer_or_image, "data/out/frame.png")` from a frame task, then `get_io_manager()->wait_for_pending_saves()` before stopping. To check a window's content, render the same buffers into an image target as well (`.target_images = { target }`) and save `target->image()`.
-- Inspect a PNG by reading it (agents with image input can view it), or compute simple statistics: mean brightness, how many pixels differ from the clear colour, whether consecutive frames differ.
+- Inspect a PNG by reading it (if you can view images), or compute simple statistics: mean brightness, how many pixels differ from the clear colour, whether consecutive frames differ.
 - `Kakshya::WindowContainer(window)` captures presented frames for analysis when the window's swapchain exists.
 - Text in logs is often enough: log positions, counts or values from a frame task with `MF_INFO` at a low rate.
 

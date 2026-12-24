@@ -30,6 +30,7 @@ When the project's SDK ([project context](references/project-context.md)) is new
 | Keys, pointer, MIDI, OSC, HID, serial, network, Forma interfaces, Nexus worlds | [input, interface, network](references/input-interface-network.md) |
 | Changing a running program, editor plugins, the Lila protocol | [live coding](references/live-coding.md) |
 | Checking output without hearing or seeing it | [verifying a piece](references/verifying-a-piece.md) |
+| A musician's or visual artist's idea: sound from recordings, instruments or rules, pictures from film, camera, form or light | [working programs](references/creative-projects.md#working-programs-from-the-website): find the nearest one before writing from nothing |
 | Designing a piece, offering directions, first experiments | [MayaFlux guide](references/mayaflux-guide.md) (parts 1 to 4), then [creative projects](references/creative-projects.md) |
 | Which SDK, where sources and docs are, order of evidence | [project context](references/project-context.md) |
 | Errors, crashes, silence, blank windows, filing issues | [diagnostics and issues](references/diagnostics-and-issues.md) |

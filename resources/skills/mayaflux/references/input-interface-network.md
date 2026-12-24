@@ -16,7 +16,7 @@ Also `on_key_released(window, key, fn)`, `on_any_key(window, fn(IO::Keys))`, `on
 
 ## MIDI, OSC, HID, serial, tablet
 
-Enable the backend in `settings()`; each is off by default:
+Each backend is off by default. Enable it in `settings()` as below, or in `mayaflux.json` with no rebuild ([essentials](api-essentials.md)):
 
 ```cpp
 void settings()
@@ -93,7 +93,7 @@ fabric->add_expanse(std::make_shared<Nexus::Expanse>(
 fabric->commit_every(1.0 / 60.0, Vruta::ProcessingToken::SAMPLE_ACCURATE);
 ```
 
-  An `Expanse` is a region with enter and leave callbacks; an `Emitter` carries a function of its influence context, which can light the lit shaders or drive anything else.
+  An `Expanse` is a region with enter and leave callbacks; an `Emitter` carries a function of its influence context, which can light the lit shaders or drive anything else. A `Nexus::Presence(query_radius, perception, influence, radiate)` affects what is near it: wired like an emitter, it calls `radiate(id, weight)` for each neighbour, with a weight that is 1 at its position and falls to 0 at its radius.
 - `save_state(tapestry, "data/state")` and `load_state(...)` keep a world between runs.
 
 The installed `Matrix-Mesh-Radiance.md` explains cameras, lights and meshes as numbers; read it before building a scene.
