@@ -502,7 +502,10 @@ mod tests {
 
         let before = preview(&project).unwrap();
         let error = apply(&before, std::slice::from_ref(&entry)).unwrap_err();
-        assert!(error.contains("mayaflux/SKILL.md"), "{error}");
+        assert!(
+            error.replace('\\', "/").contains("mayaflux/SKILL.md"),
+            "{error}"
+        );
         assert_eq!(fs::read(project.join(&entry)).unwrap(), older);
         assert!(!project.join(&reference).exists());
         assert_eq!(

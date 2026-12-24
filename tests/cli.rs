@@ -83,7 +83,8 @@ fn weave_command() -> Command {
     let home = std::env::temp_dir().join("weave-cli-test-home");
     command.env("HOME", &home).env("USERPROFILE", &home);
     command.env("LOCALAPPDATA", home.join("local"));
-    command.env_remove("ZDOTDIR").env_remove("APPIMAGE");
+    command.env_remove("ZDOTDIR");
+    command.env_remove("APPIMAGE").env_remove("APPDIR");
     command
 }
 
@@ -981,6 +982,8 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
     let state = temporary.0.join("installed");
     let appimage = temporary.0.join("Weave.AppImage");
     fs::write(&appimage, b"release one").unwrap();
+    // APPIMAGE counts only for a program running from inside APPDIR.
+    let appdir = Path::new(env!("CARGO_BIN_EXE_weave")).parent().unwrap();
     fs::create_dir_all(temporary.0.join(".local/bin")).unwrap();
     let texlive_cli = temporary.0.join(".local/bin/weave");
     fs::write(&texlive_cli, b"TeX Live weave").unwrap();
@@ -1011,6 +1014,7 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
         .env("WEAVE_TEST_LOG", &log)
         .env("WEAVE_TEST_STATE", &state)
         .env("APPIMAGE", &appimage)
+        .env("APPDIR", appdir)
         .env("HOME", &temporary.0)
         .env("SHELL", "/bin/bash")
         .output()
@@ -1036,6 +1040,7 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
         .env("WEAVE_TEST_LOG", &log)
         .env("WEAVE_TEST_STATE", &state)
         .env("APPIMAGE", &appimage)
+        .env("APPDIR", appdir)
         .env("HOME", &temporary.0)
         .env("SHELL", "/bin/bash")
         .output()
@@ -1052,6 +1057,7 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
         .env("WEAVE_TEST_LOG", &log)
         .env("WEAVE_TEST_STATE", &state)
         .env("APPIMAGE", &appimage)
+        .env("APPDIR", appdir)
         .env("HOME", &temporary.0)
         .env("SHELL", "/bin/bash")
         .output()
@@ -2397,7 +2403,7 @@ fn printed(output: std::process::Output) -> String {
 
 fn isolated_log(temporary: &TestDirectory) -> PathBuf {
     if cfg!(target_os = "windows") {
-        temporary.0.join("local/weave_install.log")
+        temporary.0.join("local").join("weave_install.log")
     } else if cfg!(target_os = "macos") {
         temporary.0.join("Library/Logs/Weave/install.log")
     } else {

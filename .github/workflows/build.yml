@@ -98,7 +98,7 @@ jobs:
 
       - name: Test Rust application
         if: steps.platform-selection.outputs.enabled == 'true'
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
       - name: Build Rust application
         if: steps.platform-selection.outputs.enabled == 'true' && runner.os == 'Linux'
