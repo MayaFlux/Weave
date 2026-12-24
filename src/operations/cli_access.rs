@@ -13,6 +13,7 @@ pub struct CliAccess {
 pub fn running_executable() -> PathBuf {
     running_from(
         std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Weave")),
     )
 }
@@ -27,10 +28,20 @@ pub fn stable_executable() -> PathBuf {
     }
 }
 
-fn running_from(appimage: Option<std::ffi::OsString>, current: PathBuf) -> PathBuf {
-    appimage
+/// A terminal opened from another AppImage passes its variables on, so they
+/// count only when this program runs from inside that image's mount.
+fn running_from(
+    appimage: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+    current: PathBuf,
+) -> PathBuf {
+    let inside = appdir
         .filter(|value| !value.is_empty())
-        .map_or(current, PathBuf::from)
+        .is_some_and(|appdir| current.starts_with(appdir));
+    match appimage.filter(|value| !value.is_empty()) {
+        Some(image) if inside => PathBuf::from(image),
+        _ => current,
+    }
 }
 
 fn choose_executable(installed: &Path, running: PathBuf) -> PathBuf {
@@ -71,11 +82,7 @@ pub fn install() -> Result<CliAccess, String> {
     #[cfg(target_os = "linux")]
     {
         let home = home("HOME")?;
-        let source = match std::env::var_os("APPIMAGE").filter(|value| !value.is_empty()) {
-            Some(path) => PathBuf::from(path),
-            None => std::env::current_exe()
-                .map_err(|error| format!("Could not locate Weave executable: {error}"))?,
-        };
+        let source = running_executable();
         let destination = home.join(".local/bin/Weave");
         replace_cli_file(&source, &destination)
             .map_err(|error| format!("Could not install {}: {error}", destination.display()))?;
@@ -448,11 +455,31 @@ mod executable_tests {
     #[test]
     fn an_appimage_is_named_by_its_file_and_not_its_mount() {
         let mounted = PathBuf::from("/tmp/.mount_x/usr/bin/weave");
+        let image = || Some("/home/a/Weave.AppImage".into());
+        let inside = || Some("/tmp/.mount_x".into());
         assert_eq!(
-            running_from(Some("/home/a/Weave.AppImage".into()), mounted.clone()),
+            running_from(image(), inside(), mounted.clone()),
             PathBuf::from("/home/a/Weave.AppImage")
         );
-        assert_eq!(running_from(Some("".into()), mounted.clone()), mounted);
-        assert_eq!(running_from(None, mounted.clone()), mounted);
+        assert_eq!(
+            running_from(Some("".into()), inside(), mounted.clone()),
+            mounted
+        );
+        assert_eq!(running_from(None, inside(), mounted.clone()), mounted);
+    }
+
+    #[test]
+    fn an_appimage_inherited_from_another_program_is_ignored() {
+        let built = PathBuf::from("/home/a/weave/target/debug/weave");
+        let image = Some("/home/a/Editor.AppImage".into());
+        assert_eq!(
+            running_from(
+                image.clone(),
+                Some("/tmp/.mount_editor".into()),
+                built.clone()
+            ),
+            built
+        );
+        assert_eq!(running_from(image, None, built.clone()), built);
     }
 }

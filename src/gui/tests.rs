@@ -420,22 +420,40 @@ fn a_failed_install_offers_a_report_that_can_be_copied() {
 }
 
 #[test]
-fn the_cli_is_set_up_before_the_install_slot_is_taken() {
-    use super::controller::GuiController;
-    use super::install::begin_after_cli_setup;
-    use std::cell::Cell;
+fn linux_sets_up_the_cli_before_its_package_check() {
+    use super::install::check_after_cli_setup;
+    use std::cell::RefCell;
 
+    let order = RefCell::new(Vec::new());
+    let found = check_after_cli_setup(
+        true,
+        || order.borrow_mut().push("cli"),
+        || {
+            order.borrow_mut().push("check");
+            7
+        },
+    );
+    assert_eq!(found, 7);
+    assert_eq!(*order.borrow(), ["cli", "check"]);
+    check_after_cli_setup(false, || panic!("the box is unticked"), || ());
+}
+
+#[test]
+fn leaving_apples_tools_question_does_not_claim_nothing_changed() {
     set_platform(Box::new(HeadlessPlatform)).unwrap();
     let window = MainWindow::new().unwrap();
-    let controller = GuiController::new(&window);
-    let called = Cell::new(0);
-    let first = begin_after_cli_setup(&controller, &window, |window| {
-        assert!(!window.get_busy());
-        called.set(called.get() + 1);
-    });
-    assert!(first.is_some());
-    assert_eq!(called.get(), 1);
-    let second = begin_after_cli_setup(&controller, &window, |_| called.set(called.get() + 1));
-    assert!(second.is_none());
-    assert_eq!(called.get(), 1, "a running operation is left alone");
+    let controller = super::controller::GuiController::new(&window);
+    super::install::register(&window, &controller);
+
+    window.invoke_cancel_apple_tools();
+    let message = window.get_result_message();
+    assert!(message.contains("MayaFlux was not installed"), "{message}");
+    assert!(message.contains("command line"), "{message}");
+
+    window.set_install_cli_access(false);
+    window.invoke_cancel_apple_tools();
+    assert_eq!(
+        window.get_result_message(),
+        "Nothing was installed or changed."
+    );
 }

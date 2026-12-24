@@ -1,4 +1,5 @@
 pub(crate) mod developer_tools;
+pub(crate) mod disk_image;
 
 use crate::operations::install::progress::Stage;
 use crate::operations::install::run_command_with_log;

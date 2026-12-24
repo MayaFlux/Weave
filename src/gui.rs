@@ -17,6 +17,14 @@ use slint::ComponentHandle;
 /// Creates the desktop window and connects each GUI workflow.
 /// The standalone CLI calls shared operations without constructing this window.
 pub fn run_gui() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(reason) = crate::platform::unstable_location() {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Warning)
+            .set_title("Move Weave to Applications")
+            .set_description(reason)
+            .show();
+        return Ok(());
+    }
     let window = MainWindow::new()?;
     window.set_weave_version(env!("CARGO_PKG_VERSION").into());
     window.set_install_available(true);
@@ -56,7 +64,10 @@ fn keep_skill_current_in_background() {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs());
-        for message in registry::refresh(env, &weave, &fetch::curl, now, false) {
+        for message in registry::refresh(env, &weave, &fetch::curl, now, false)
+            .into_iter()
+            .filter(|message| !registry::is_reminder(message))
+        {
             println!("{message}");
         }
     });

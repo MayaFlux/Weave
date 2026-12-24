@@ -49,6 +49,20 @@ else
     echo "App is unsigned; signature verification skipped."
 fi
 
+# Weave stops when run from the image itself, so check that and then work from a
+# copy, as a person who dragged it to Applications would.
+if "$CLI" --help > "$TEMP_DIR/from-image.txt" 2>&1; then
+    echo "Weave ran from the disk image." >&2
+    exit 1
+fi
+grep -q 'disk image' "$TEMP_DIR/from-image.txt"
+"$CLI" --package-info > /dev/null
+mkdir -p "$TEMP_DIR/Applications"
+cp -R "$APP_BUNDLE" "$TEMP_DIR/Applications/Weave.app"
+APP_BUNDLE="$TEMP_DIR/Applications/Weave.app"
+EXECUTABLE="$APP_BUNDLE/Contents/MacOS/Weave"
+CLI="$APP_BUNDLE/Contents/Resources/Weave"
+
 # Exercise the packaged CLI from an unrelated working directory. Templates are
 # embedded in the executable and the bundle also carries the resource snapshot.
 # Project creation must not reach the VS Code of whoever runs this check.
@@ -190,7 +204,7 @@ env PATH="$INSTALL_FIXTURE/bin:/usr/bin:/bin" \
 grep -Fqs "source '$UPDATE_ROOT/env.sh'" \
     "$INSTALL_FIXTURE/zdotdir/.zshenv" "$INSTALL_FIXTURE/home/.zshenv"
 
-# Ask Launch Services to launch the actual GUI app from the mounted DMG.
+# Ask Launch Services to launch the actual GUI app, copied out of the image.
 open -n -W "$APP_BUNDLE" &
 GUI_OPEN_PID=$!
 sleep 3

@@ -51,6 +51,11 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
         println!("{info}");
         return ExitCode::SUCCESS;
     }
+    // Only the two read only questions above are answered from a passing place.
+    if let Some(reason) = crate::platform::unstable_location() {
+        eprintln!("[Weave ERROR] {reason}");
+        return ExitCode::FAILURE;
+    }
     const COMMANDS: [&str; 6] = [
         "assist",
         "community",
@@ -260,8 +265,7 @@ fn run_install(arguments: &[String]) -> Result<String, String> {
     }
     let (record, log_path, weave) =
         install::open_log(channel, |line| eprintln!("[Weave WARNING] {line}"));
-    let setup = || crate::operations::cli_access::install().map(|access| access.message);
-    let setup: &dyn Fn() -> Result<String, String> = &setup;
+    let setup: &dyn Fn() -> Result<_, _> = &crate::operations::cli_access::install;
     let message = install::attempt::run(
         &record,
         &log_path,
@@ -509,9 +513,11 @@ fn run_assist(arguments: &[String]) -> Result<String, String> {
         ["report"] => Ok(assist::report(env, &weave)),
         ["skill"] => Ok(skill_folders(env)),
         ["skill", "--update"] => Ok(written(refresh_skill(true))),
-        ["skill", "--to", folder] => add(Path::new(folder)),
-        ["skill", name] => add(&name.parse::<SkillHost>()?.home_dir(env)?),
-        ["skill", name, "--project", project] => {
+        ["skill", "--to", folder] if !folder.starts_with('-') => add(Path::new(folder)),
+        ["skill", name] if !name.starts_with('-') => {
+            add(&name.parse::<SkillHost>()?.home_dir(env)?)
+        }
+        ["skill", name, "--project", project] if !project.starts_with('-') => {
             let host = name.parse::<SkillHost>()?;
             let project = resolve_selected_directory(Path::new(project))?;
             let folder = project.join(host.project_dir());
@@ -555,8 +561,12 @@ fn refresh_skill(force: bool) -> Vec<String> {
     registry::refresh(env, &weave, &fetch::curl, now, force)
 }
 
+/// After other commands only changes are worth a line; `assist` also reminds.
 fn keep_skill_current() {
-    for message in refresh_skill(false) {
+    for message in refresh_skill(false)
+        .into_iter()
+        .filter(|message| !registry::is_reminder(message))
+    {
         println!("{message}");
     }
 }

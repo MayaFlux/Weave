@@ -2739,3 +2739,29 @@ fn a_linked_guide_folder_is_kept_and_the_rest_is_still_added() {
         "{status}"
     );
 }
+
+#[test]
+fn assist_skill_refuses_a_flag_where_a_folder_belongs() {
+    let temporary = TestDirectory::new();
+    for arguments in [
+        &["assist", "skill", "--to", "--update"][..],
+        &["assist", "skill", "claude", "--project", "--update"],
+    ] {
+        let output = isolated(&temporary, arguments);
+        assert!(!output.status.success(), "{arguments:?} {output:?}");
+    }
+    assert!(!temporary.0.join("--update").exists());
+}
+
+#[test]
+fn an_edited_copy_is_mentioned_by_assist_and_not_by_other_commands() {
+    let temporary = TestDirectory::new();
+    printed(isolated(&temporary, &["assist", "skill", "--to", "skills"]));
+    fs::write(temporary.0.join("skills/mayaflux-weave/SKILL.md"), "mine").unwrap();
+    let new = printed(isolated(&temporary, &["new", "Quiet", "."]));
+    assert!(!new.contains("Kept"), "{new}");
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(status.contains("Kept your edited SKILL.md"), "{status}");
+    let update = printed(isolated(&temporary, &["assist", "skill", "--update"]));
+    assert!(update.contains("Kept your edited SKILL.md"), "{update}");
+}

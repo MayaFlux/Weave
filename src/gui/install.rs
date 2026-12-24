@@ -46,12 +46,14 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
         };
 
         let replace_conflict = window.get_install_replace_confirmed();
-        if !window.get_busy() {
-            set_up_cli_first(&window);
-        }
         if !window.get_busy()
             && ask_before_apple_tools(&window, &channel, replace_conflict, apple_tools_missing())
         {
+            // The person may answer by leaving, so the CLI is set up meanwhile.
+            // An install that starts right away does it itself, first.
+            if window.get_install_cli_access() {
+                std::thread::spawn(crate::operations::cli_access::install);
+            }
             return;
         }
         start_mayaflux_install(
@@ -113,11 +115,16 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
         };
         window.set_tools_confirmation_open(false);
         window.set_install_replace_confirmed(false);
+        let message = if window.get_install_cli_access() {
+            "MayaFlux was not installed. The Weave command line was already set up."
+        } else {
+            "Nothing was installed or changed."
+        };
         publish_result(
             &window,
             ResultKind::Warning,
             "Installation cancelled",
-            "Nothing was installed or changed.".to_owned(),
+            message.to_owned(),
         );
     });
 
@@ -131,20 +138,27 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
         let prepare_controller = controller.clone();
         window.on_prepare_install_mayaflux(move |channel| {
             prepare_controller.with_window(|window| {
-                let Some(ticket) =
-                    begin_after_cli_setup(&prepare_controller, window, set_up_cli_first)
-                else {
+                let Some(ticket) = prepare_controller.begin(OperationKind::Install) else {
                     return;
                 };
 
+                let cli = window.get_install_cli_access();
                 let channel = channel.to_string();
                 window.set_install_password("".into());
                 window.set_install_replace_confirmed(false);
 
                 let worker = prepare_controller.clone();
                 std::thread::spawn(move || {
-                    let result = install::check_mayaflux_conflict(&channel)
-                        .map_err(|error| record_failed_check(&channel, error));
+                    let result = check_after_cli_setup(
+                        cli,
+                        || {
+                            let _ = crate::operations::cli_access::install();
+                        },
+                        || {
+                            install::check_mayaflux_conflict(&channel)
+                                .map_err(|error| record_failed_check(&channel, error))
+                        },
+                    );
                     worker.complete(ticket.id, move |window| match result {
                         Ok(Some(installed_package)) => {
                             show_install_conflict(window, &channel, &installed_package);
@@ -199,19 +213,17 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
     });
 }
 
-/// Runs CLI setup and then takes the install slot. A running operation is left
-/// alone, and setup is never skipped because this very click took the slot.
+/// Linux asks for a password after a package check; the CLI comes before both.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub(super) fn begin_after_cli_setup(
-    controller: &GuiController,
-    window: &MainWindow,
-    set_up: impl FnOnce(&MainWindow),
-) -> Option<super::state::OperationTicket> {
-    if window.get_busy() {
-        return None;
+pub(super) fn check_after_cli_setup<T>(
+    wanted: bool,
+    set_up: impl FnOnce(),
+    check: impl FnOnce() -> T,
+) -> T {
+    if wanted {
+        set_up();
     }
-    set_up(window);
-    controller.begin(OperationKind::Install)
+    check()
 }
 
 /// A check that fails before the password prompt is still a failed install.
@@ -221,14 +233,6 @@ fn record_failed_check(channel: &str, error: install::InstallError) -> String {
         install::open_log(channel, |line| eprintln!("[Weave WARNING] {line}"));
     install::attempt::run(&record, &log_path, &weave, None, || Err(error), &|_| {})
         .unwrap_or_else(|error| error.to_string())
-}
-
-/// Sets up the CLI before any prompt or check, so it exists even when the
-/// person stops or the install fails. The attempt repeats it and reports.
-fn set_up_cli_first(window: &MainWindow) {
-    if window.get_install_cli_access() {
-        let _ = crate::operations::cli_access::install();
-    }
 }
 
 fn apple_tools_missing() -> bool {
@@ -325,8 +329,7 @@ fn start_mayaflux_install(
                 sync_install_progress(window, &progress);
             });
         };
-        let setup = || crate::operations::cli_access::install().map(|access| access.message);
-        let setup: &dyn Fn() -> Result<String, String> = &setup;
+        let setup: &dyn Fn() -> Result<_, _> = &crate::operations::cli_access::install;
         let result = install::attempt::run(
             &record,
             &log_path,

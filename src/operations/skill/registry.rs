@@ -60,6 +60,11 @@ pub fn remember(env: Env, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a line only repeats that something was left as its owner had it.
+pub fn is_reminder(message: &str) -> bool {
+    message.starts_with("Kept")
+}
+
 /// Writes `bundles` into `folder`, one line for each that was written or kept.
 /// It fails only when none of them could be written or left as it is.
 pub fn write_all(folder: &Path, bundles: &[Bundle]) -> Result<Vec<String>, String> {
@@ -142,12 +147,15 @@ pub fn refresh(env: Env, weave: &Path, get: Get, now: u64, force: bool) -> Vec<S
         return Vec::new();
     }
     let mut messages = apply(env, weave);
-    let mut state = load(env);
+    let checked = load(env).checked;
     let offline = env("WEAVE_SKILL_OFFLINE").is_some_and(|value| !value.is_empty());
-    if offline || (!force && now.saturating_sub(state.checked) < DAY) {
+    if offline || (!force && now.saturating_sub(checked) < DAY) {
         return messages;
     }
-    match fetch::guide(get) {
+    let found = fetch::guide(get);
+    // Read again: another run may have recorded a folder during the download.
+    let mut state = load(env);
+    match found {
         Ok(guide) => {
             let guide = [guide];
             for folder in &state.folders {
@@ -263,5 +271,24 @@ mod tests {
                 .any(|message| message.starts_with("Updated"))
         );
         assert_ne!(skill_text(&folder), "old\n");
+    }
+
+    #[test]
+    fn a_folder_added_during_a_download_is_not_forgotten() {
+        let temporary = Temporary::create().unwrap();
+        let env = environment(&temporary.0, false);
+        let first = temporary.0.join("first");
+        let second = temporary.0.join("second");
+        for folder in [&first, &second] {
+            write_all(folder, &bundled(Path::new("Weave"))).unwrap();
+        }
+        remember(&env, &first).unwrap();
+        // Another run records a folder while this one waits on the network.
+        let get = |_: &str, _: u64| {
+            remember(&env, &second).unwrap();
+            Err::<Vec<u8>, String>("offline".into())
+        };
+        refresh(&env, Path::new("Weave"), &get, NOW, true);
+        assert_eq!(folders(&env), [first, second]);
     }
 }

@@ -75,6 +75,17 @@ pub(crate) fn open_text_file(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("Could not open {}: {error}", path.display()))
 }
 
+/// Why Weave should stop instead of running from where it is, if it should.
+pub(crate) fn unstable_location() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    if macos::disk_image::running_from_one() {
+        return Some(
+            "Weave is running from a disk image, or from a temporary copy macOS made of it. That place moves or disappears, so nothing set up from here would keep working. Drag Weave.app to Applications and open it from there.",
+        );
+    }
+    None
+}
+
 pub(crate) fn mayaflux_prefixes() -> Vec<PathBuf> {
     if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
         return vec![PathBuf::from(root)];

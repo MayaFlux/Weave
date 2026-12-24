@@ -2,6 +2,7 @@
 
 use super::InstallError;
 use super::log::InstallLog;
+use crate::operations::cli_access::CliAccess;
 use std::path::Path;
 
 /// Runs CLI setup before the install so a failed install still leaves a CLI.
@@ -10,14 +11,16 @@ pub fn run(
     log: &InstallLog,
     log_path: &Path,
     weave: &Path,
-    setup: Option<&dyn Fn() -> Result<String, String>>,
+    setup: Option<&dyn Fn() -> Result<CliAccess, String>>,
     install: impl FnOnce() -> Result<String, InstallError>,
     output: &(impl Fn(&str) + Sync),
 ) -> Result<String, InstallError> {
+    let mut weave = weave.to_path_buf();
     let cli = setup.map(|setup| match setup() {
-        Ok(message) => {
-            log.line(&message);
-            message
+        Ok(access) => {
+            log.line(&access.message);
+            weave = access.executable;
+            access.message
         }
         Err(error) => {
             let warning = format!("Weave CLI setup needs attention: {error}");
@@ -41,10 +44,14 @@ pub fn run(
         }
         Err(InstallError::Failed(message)) => {
             log.mark(&format!("Install failed: {message}"));
+            let logged = if log_path.as_os_str().is_empty() {
+                String::new()
+            } else {
+                format!("\nInstall log: {}", log_path.display())
+            };
             Err(InstallError::Failed(format!(
-                "{message}\nInstall log: {}\nHelp: {} assist",
-                log_path.display(),
-                crate::paths::command(weave)
+                "{message}{logged}\nHelp: {} assist",
+                crate::paths::command(&weave)
             )))
         }
     }
@@ -54,6 +61,7 @@ pub fn run(
 mod tests {
     use super::*;
     use crate::filesystem::Temporary;
+    use crate::operations::cli_access::CliAccess;
     use crate::operations::install::log::{InstallLog, Outcome, last_attempt};
     use std::fs;
     use std::path::Path;
@@ -100,7 +108,12 @@ mod tests {
         let temporary = Temporary::create().unwrap();
         let path = temporary.0.join("install.log");
         let log = InstallLog::open(&path, "stable", Path::new("/w/Weave")).unwrap();
-        let setup = || Ok("CLI ready".to_owned());
+        let setup = || {
+            Ok(CliAccess {
+                executable: "/installed/Weave".into(),
+                message: "CLI ready".into(),
+            })
+        };
         let message = run(
             &log,
             &path,
@@ -150,5 +163,49 @@ mod tests {
             last_attempt(&fs::read(&path).unwrap()).unwrap().outcome,
             Outcome::Paused(_)
         ));
+    }
+
+    #[test]
+    fn a_failure_names_the_cli_that_setup_installed() {
+        let temporary = Temporary::create().unwrap();
+        let path = temporary.0.join("install.log");
+        let log = InstallLog::open(&path, "stable", Path::new("/downloads/Weave")).unwrap();
+        let setup = || {
+            Ok(CliAccess {
+                executable: "/installed/Weave".into(),
+                message: "CLI ready".into(),
+            })
+        };
+        let error = run(
+            &log,
+            &path,
+            Path::new("/downloads/Weave"),
+            Some(&setup),
+            || Err(InstallError::Failed("brew broke".into())),
+            &|_| {},
+        )
+        .unwrap_err()
+        .to_string();
+        let installed = crate::paths::command(Path::new("/installed/Weave"));
+        assert!(
+            error.contains(&format!("Help: {installed} assist")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_failure_without_a_log_names_no_log() {
+        let error = run(
+            &InstallLog::none(),
+            Path::new(""),
+            Path::new("/w/Weave"),
+            None,
+            || Err(InstallError::Failed("brew broke".into())),
+            &|_| {},
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(!error.contains("Install log:"), "{error}");
+        assert!(error.contains("assist"), "{error}");
     }
 }

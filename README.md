@@ -17,7 +17,7 @@ Get the package for your platform from [Releases](https://github.com/MayaFlux/We
 | Linux | AppImage | x86_64, glibc 2.43 or later, FUSE |
 
 - **Windows:** download and open the Windows x64 EXE. Launch normally; Weave requests administrator consent only when installing host software.
-- **macOS:** open the DMG and drag **Weave.app** to Applications. If Gatekeeper blocks the downloaded app, approve it through **System Settings > Privacy & Security > Open Anyway**.
+- **macOS:** open the DMG and drag **Weave.app** to Applications. Weave does not run from the disk image itself. If Gatekeeper blocks the downloaded app, approve it through **System Settings > Privacy & Security > Open Anyway**.
 - **Linux:** install your distribution's FUSE support if it is missing. In your file manager, open the AppImage's **Properties > Permissions**, enable **Allow executing file as program** (the wording varies by desktop), then open it. If it is already executable, just open it. From a terminal, you can instead run:
 
   ```sh
