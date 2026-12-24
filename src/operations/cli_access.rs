@@ -4,7 +4,70 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn install() -> Result<String, String> {
+pub struct CliAccess {
+    pub executable: PathBuf,
+    pub message: String,
+}
+
+/// The running build, named by the AppImage file rather than its temporary mount.
+pub fn running_executable() -> PathBuf {
+    running_from(
+        std::env::var_os("APPIMAGE"),
+        std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Weave")),
+    )
+}
+
+/// The installed CLI when it is this build, else the running executable. An
+/// older installed CLI would not know the commands this build names.
+pub fn stable_executable() -> PathBuf {
+    let running = running_executable();
+    match installed_executable() {
+        Some(installed) => choose_executable(&installed, running),
+        None => running,
+    }
+}
+
+fn running_from(appimage: Option<std::ffi::OsString>, current: PathBuf) -> PathBuf {
+    appimage
+        .filter(|value| !value.is_empty())
+        .map_or(current, PathBuf::from)
+}
+
+fn choose_executable(installed: &Path, running: PathBuf) -> PathBuf {
+    let same = installed == running
+        || match (fs::metadata(installed), fs::metadata(&running)) {
+            (Ok(a), Ok(b)) if a.len() == b.len() => {
+                matches!((fs::read(installed), fs::read(&running)), (Ok(a), Ok(b)) if a == b)
+            }
+            _ => false,
+        };
+    if same {
+        installed.to_path_buf()
+    } else {
+        running
+    }
+}
+
+fn installed_executable() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        home("HOME").ok().map(|home| home.join(".local/bin/Weave"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Some(PathBuf::from(
+            "/Applications/Weave.app/Contents/MacOS/Weave",
+        ))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        home("USERPROFILE")
+            .ok()
+            .map(|home| home.join(".local").join("bin").join("Weave.exe"))
+    }
+}
+
+pub fn install() -> Result<CliAccess, String> {
     #[cfg(target_os = "linux")]
     {
         let home = home("HOME")?;
@@ -17,10 +80,13 @@ pub fn install() -> Result<String, String> {
         replace_cli_file(&source, &destination)
             .map_err(|error| format!("Could not install {}: {error}", destination.display()))?;
         ensure_unix_path(&home, "$HOME/.local/bin")?;
-        Ok(format!(
-            "Weave CLI installed at {}. Open a new terminal to use `Weave`.",
-            destination.display()
-        ))
+        Ok(CliAccess {
+            message: format!(
+                "Weave CLI installed at {}. Open a new terminal to use `Weave`.",
+                destination.display()
+            ),
+            executable: destination,
+        })
     }
     #[cfg(target_os = "macos")]
     {
@@ -29,7 +95,10 @@ pub fn install() -> Result<String, String> {
             return Err("Install Weave.app in /Applications, then retry CLI setup. The CLI is inside the app bundle.".into());
         }
         ensure_unix_path(&home("HOME")?, "/Applications/Weave.app/Contents/MacOS")?;
-        Ok("Weave CLI is available from /Applications/Weave.app. Open a new terminal to use `Weave`. Replacing the app updates the CLI.".into())
+        Ok(CliAccess {
+            executable: destination.to_path_buf(),
+            message: "Weave CLI is available from /Applications/Weave.app. Open a new terminal to use `Weave`. Replacing the app updates the CLI.".into(),
+        })
     }
     #[cfg(target_os = "windows")]
     {
@@ -46,10 +115,13 @@ pub fn install() -> Result<String, String> {
             })?;
         }
         ensure_windows_path(destination.parent().unwrap())?;
-        Ok(format!(
-            "Weave CLI installed at {}. Open a new terminal to use `Weave`.",
-            destination.display()
-        ))
+        Ok(CliAccess {
+            message: format!(
+                "Weave CLI installed at {}. Open a new terminal to use `Weave`.",
+                destination.display()
+            ),
+            executable: destination,
+        })
     }
 }
 
@@ -352,5 +424,35 @@ mod tests {
         assert!(replace_cli_file(&source, &destination).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"other app");
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod executable_tests {
+    use super::*;
+    use crate::filesystem::Temporary;
+
+    #[test]
+    fn an_older_installed_cli_is_not_named() {
+        let temporary = Temporary::create().unwrap();
+        let installed = temporary.0.join("installed");
+        let running = temporary.0.join("running");
+        fs::write(&running, "new build").unwrap();
+        assert_eq!(choose_executable(&installed, running.clone()), running);
+        fs::write(&installed, "old build").unwrap();
+        assert_eq!(choose_executable(&installed, running.clone()), running);
+        fs::write(&installed, "new build").unwrap();
+        assert_eq!(choose_executable(&installed, running), installed);
+    }
+
+    #[test]
+    fn an_appimage_is_named_by_its_file_and_not_its_mount() {
+        let mounted = PathBuf::from("/tmp/.mount_x/usr/bin/weave");
+        assert_eq!(
+            running_from(Some("/home/a/Weave.AppImage".into()), mounted.clone()),
+            PathBuf::from("/home/a/Weave.AppImage")
+        );
+        assert_eq!(running_from(Some("".into()), mounted.clone()), mounted);
+        assert_eq!(running_from(None, mounted.clone()), mounted);
     }
 }

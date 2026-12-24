@@ -39,8 +39,27 @@ pub fn run_gui() -> Result<(), Box<dyn std::error::Error>> {
     install::register(&window, &controller);
     manage::register(&window, &controller, &assets);
     vscode::register(&window, &controller);
+    keep_skill_current_in_background();
     window.run()?;
     Ok(())
+}
+
+/// Updates the skill folders asked for earlier without holding up the window.
+fn keep_skill_current_in_background() {
+    std::thread::spawn(|| {
+        use crate::operations::skill::{fetch, registry};
+        let env: crate::paths::Env = &crate::paths::process_env;
+        if registry::folders(env).is_empty() {
+            return;
+        }
+        let weave = crate::operations::cli_access::stable_executable();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        for message in registry::refresh(env, &weave, &fetch::curl, now, false) {
+            println!("{message}");
+        }
+    });
 }
 
 #[cfg(test)]

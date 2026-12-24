@@ -1,6 +1,4 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
-# MayaFlux: a guide for the AI working with you
+# MayaFlux: a guide to working on someone's piece
 
 You are helping someone make something with MayaFlux. They may be an artist, a scientist, an engineer, a game maker, or something that has no name. The work is theirs: their style, their priorities and their risks govern their code. This guide is here to widen what you offer them, not to rule what they do.
 
@@ -159,7 +157,7 @@ Your memory of this library is likely absent or wrong. Read before you write. Fo
 
 ## 8. Weave, and the project in front of you
 
-Weave installs MayaFlux, creates projects and maintains them. It has a desktop app and a command line in the same download. A Weave project is an ordinary CMake project. `settings()` runs before engine initialization and `compose()` runs once after the engine starts. Keep the parts of their work that they care about in the source, and use Weave's own skill (`mayaflux-weave`, installed with `Weave new` or `Weave manage` and `--with-agent-skill`) or `Weave --help` for setup and project operations. For diagnosis, follow [diagnostics and issues](diagnostics-and-issues.md).
+Weave installs MayaFlux, creates projects and maintains them. It has a desktop app and a command line in the same download. A Weave project is an ordinary CMake project. `settings()` runs before engine initialization and `compose()` runs once after the engine starts. Keep the parts of their work that they care about in the source, and use Weave's own skill (`mayaflux-weave`, added with `Weave assist skill <claude|codex|copilot>`) or `Weave --help` for setup and project operations. For diagnosis, follow [diagnostics and issues](diagnostics-and-issues.md).
 
 ## 9. What the machine actually asks
 

@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Computation, analysis, models and simulation
 
 Read [essentials](api-essentials.md) first. The installed guides `GPGPU-Guide.md`, `Granular-Guide.md`, `Vision.md`, `GPU-CPU-IO-Map.md` and `Relations.md` explain the design in depth. Facts here were read from MayaFlux 0.6.0. Analysis and model headers come from `#include "MayaFlux/WorkflowIncludes.hpp"`; fields, grids and volumes from `#include "MayaFlux/SimulationIncludes.hpp"` (both after `MayaFlux.hpp`).

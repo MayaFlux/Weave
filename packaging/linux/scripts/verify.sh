@@ -48,6 +48,8 @@ if grep -q 'not found' "$TEMP_DIR/ldd.txt"; then cat "$TEMP_DIR/ldd.txt" >&2; fa
 
 # Project creation must not reach the VS Code of whoever runs this check.
 export WEAVE_VSCODE_CLI="$TEMP_DIR/no-vscode"
+# Nor your skill folders or the network.
+export XDG_STATE_HOME="$TEMP_DIR/state" WEAVE_SKILL_OFFLINE=1
 
 run_package_case() {
     local launcher="$1" case_name="$2" case_dir="$TEMP_DIR/$2"
@@ -59,29 +61,30 @@ run_package_case() {
     grep -q 'Weave community' "$case_dir/help.txt" || fail "$case_name CLI help failed"
     grep -q -- '--no-cli' "$case_dir/help.txt" || fail "$case_name is missing CLI opt-out support"
     grep -q 'Weave install-cli' "$case_dir/help.txt" || fail "$case_name is missing CLI setup command"
-    "$launcher" new PackageSmoke "$case_dir/projects" --with-agent-skill codex
-    local skill="$project/.agents/skills/mayaflux-weave"
-    [[ -s "$skill/SKILL.md" \
-        && -s "$skill/references/host-setup.md" \
-        && -s "$skill/references/project-workflows.md" \
-        && -s "$skill/scripts/fetch-guide.sh" \
-        && -s "$skill/scripts/fetch-guide.ps1" \
-        && -s "$skill/guide-snapshot/SKILL.md" \
-        && -s "$skill/guide-snapshot/SNAPSHOT.md" \
-        && -s "$skill/guide-snapshot/references/api-essentials.md" \
-        && -s "$skill/guide-snapshot/references/community.md" \
-        && -s "$skill/guide-snapshot/references/community-export.md" \
-        && -s "$skill/guide-snapshot/references/compute-and-analysis.md" \
-        && -s "$skill/guide-snapshot/references/creative-projects.md" \
-        && -s "$skill/guide-snapshot/references/diagnostics-and-issues.md" \
-        && -s "$skill/guide-snapshot/references/graphics.md" \
-        && -s "$skill/guide-snapshot/references/input-interface-network.md" \
-        && -s "$skill/guide-snapshot/references/live-coding.md" \
-        && -s "$skill/guide-snapshot/references/mayaflux-guide.md" \
-        && -s "$skill/guide-snapshot/references/project-context.md" \
-        && -s "$skill/guide-snapshot/references/verifying-a-piece.md" \
-        && -s "$skill/guide-snapshot/scripts/measure_audio.py" ]] \
-        || fail "$case_name bundled agent skill is incomplete"
+    "$launcher" new PackageSmoke "$case_dir/projects" --with-skill codex
+    local skills="$project/.agents/skills"
+    [[ -s "$skills/mayaflux-weave/SKILL.md" \
+            && -s "$skills/mayaflux-weave/references/host-setup.md" \
+            && -s "$skills/mayaflux-weave/references/project-workflows.md" \
+            && -s "$skills/mayaflux-weave/.weave-skill.json" \
+            && -s "$skills/mayaflux/.weave-skill.json" \
+            && -s "$skills/mayaflux/SKILL.md" \
+            && -s "$skills/mayaflux/LICENSE-CODE" \
+            && -s "$skills/mayaflux/LICENSE-TEXT" \
+            && -s "$skills/mayaflux/scripts/measure_audio.py" \
+            && -s "$skills/mayaflux/references/api-essentials.md" \
+            && -s "$skills/mayaflux/references/community.md" \
+            && -s "$skills/mayaflux/references/community-export.md" \
+            && -s "$skills/mayaflux/references/compute-and-analysis.md" \
+            && -s "$skills/mayaflux/references/creative-projects.md" \
+            && -s "$skills/mayaflux/references/diagnostics-and-issues.md" \
+            && -s "$skills/mayaflux/references/graphics.md" \
+            && -s "$skills/mayaflux/references/input-interface-network.md" \
+            && -s "$skills/mayaflux/references/live-coding.md" \
+            && -s "$skills/mayaflux/references/mayaflux-guide.md" \
+            && -s "$skills/mayaflux/references/project-context.md" \
+            && -s "$skills/mayaflux/references/verifying-a-piece.md" ]] \
+        || fail "$case_name bundled skill is incomplete"
     [[ -s "$project/CMakeLists.txt" && -s "$project/src/main.cpp" ]] \
         || fail "$case_name project creation or templates failed"
     "$launcher" community package_smoke "$case_dir/modules"

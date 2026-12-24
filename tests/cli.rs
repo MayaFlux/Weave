@@ -72,7 +72,24 @@ fn make_example(root: &Path, relative: &str) {
 fn weave_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_weave"));
     command.env("WEAVE_VSCODE_CLI", "no-vscode-in-tests");
+    // Nothing under test may read or write the developer's own state.
+    command.env(
+        "XDG_STATE_HOME",
+        std::env::temp_dir().join("weave-cli-test-state"),
+    );
+    command.env("WEAVE_SKILL_OFFLINE", "1");
+    command.env_remove("CLAUDE_CONFIG_DIR");
+    // A test that reaches CLI setup or the install log must not find a real home.
+    let home = std::env::temp_dir().join("weave-cli-test-home");
+    command.env("HOME", &home).env("USERPROFILE", &home);
+    command.env("LOCALAPPDATA", home.join("local"));
+    command.env_remove("ZDOTDIR").env_remove("APPIMAGE");
     command
+}
+
+/// A skill file as a project copy holds it.
+fn project_copy(text: &str) -> String {
+    text.replace("@WEAVE@", "Weave")
 }
 
 fn weave(arguments: &[&str], directory: &Path) -> std::process::Output {
@@ -228,21 +245,20 @@ fn create_manage_project(root: &Path) -> PathBuf {
 }
 
 #[test]
-fn cli_agent_skill_is_opt_in_for_new_projects() {
+fn cli_skill_is_opt_in_for_new_projects() {
     let temporary = TestDirectory::new();
-    for (name, agent, location) in [
-        ("CodexProject", "codex", ".agents/skills"),
-        ("ClaudeProject", "claude", ".claude/skills"),
-        ("CopilotProject", "copilot", ".github/skills"),
+    for (name, tool, flag, location) in [
+        ("CodexProject", "codex", "--with-skill", ".agents/skills"),
+        ("ClaudeProject", "claude", "--with-skill", ".claude/skills"),
+        (
+            "CopilotProject",
+            "copilot",
+            "--with-agent-skill",
+            ".github/skills",
+        ),
     ] {
         let output = weave_command()
-            .args([
-                "new",
-                name,
-                temporary.0.to_str().unwrap(),
-                "--with-agent-skill",
-                agent,
-            ])
+            .args(["new", name, temporary.0.to_str().unwrap(), flag, tool])
             .current_dir(&temporary.0)
             .output()
             .unwrap();
@@ -251,40 +267,23 @@ fn cli_agent_skill_is_opt_in_for_new_projects() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let skill = temporary.0.join(name).join(location).join("mayaflux-weave");
+        let skills = temporary.0.join(name).join(location);
         assert_eq!(
-            fs::read(skill.join("SKILL.md")).unwrap(),
-            include_bytes!("../resources/skills/mayaflux-weave/SKILL.md")
+            fs::read_to_string(skills.join("mayaflux-weave/SKILL.md")).unwrap(),
+            project_copy(include_str!("../resources/skills/mayaflux-weave/SKILL.md"))
         );
-        for reference in [
-            "references/host-setup.md",
-            "references/project-workflows.md",
-            "scripts/fetch-guide.sh",
-            "scripts/fetch-guide.ps1",
-            "guide-snapshot/SKILL.md",
-            "guide-snapshot/SNAPSHOT.md",
-            "guide-snapshot/references/api-essentials.md",
-            "guide-snapshot/references/community.md",
-            "guide-snapshot/references/community-export.md",
-            "guide-snapshot/references/compute-and-analysis.md",
-            "guide-snapshot/references/creative-projects.md",
-            "guide-snapshot/references/diagnostics-and-issues.md",
-            "guide-snapshot/references/graphics.md",
-            "guide-snapshot/references/input-interface-network.md",
-            "guide-snapshot/references/live-coding.md",
-            "guide-snapshot/references/mayaflux-guide.md",
-            "guide-snapshot/references/project-context.md",
-            "guide-snapshot/references/verifying-a-piece.md",
-            "guide-snapshot/scripts/measure_audio.py",
+        for file in [
+            "mayaflux-weave/.weave-skill.json",
+            "mayaflux-weave/references/host-setup.md",
+            "mayaflux-weave/references/project-workflows.md",
+            "mayaflux/.weave-skill.json",
+            "mayaflux/SKILL.md",
+            "mayaflux/LICENSE-TEXT",
+            "mayaflux/references/graphics.md",
+            "mayaflux/scripts/measure_audio.py",
         ] {
-            assert!(skill.join(reference).is_file(), "{reference}");
+            assert!(skills.join(file).is_file(), "{file}");
         }
-        assert_eq!(
-            fs::read(skill.join("guide-snapshot/references/api-essentials.md")).unwrap(),
-            include_bytes!(
-                "../resources/skills/mayaflux-weave/guide-snapshot/references/api-essentials.md"
-            ),
-        );
     }
 
     let output = weave_command()
@@ -296,6 +295,9 @@ fn cli_agent_skill_is_opt_in_for_new_projects() {
     for location in [".agents/skills", ".claude/skills", ".github/skills"] {
         assert!(!plain.join(location).exists());
     }
+    let help = weave_command().arg("--help").output().unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert!(help.contains("--with-skill") && !help.contains("--with-agent-skill"));
 }
 
 #[test]
@@ -399,7 +401,7 @@ fn cli_agent_skill_rejects_unknown_agent_before_creating_a_project() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown agent"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown tool"));
     assert!(!temporary.0.join("Typo").exists());
 }
 
@@ -862,7 +864,7 @@ fn manage_refresh_lists_differences_and_skips_selected_file() {
 #[test]
 fn cli_rejects_invalid_install_channel_without_starting_an_install() {
     let result = weave_command()
-        .args(["install", "nightly"])
+        .args(["install", "nightly", "--no-cli"])
         .output()
         .unwrap();
     assert!(!result.status.success());
@@ -1516,6 +1518,8 @@ fn bundled_windows_run_report_executes_a_fixture_and_preserves_reports() {
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_weave").into());
     let created = Command::new(&weave)
         .env("WEAVE_VSCODE_CLI", "no-vscode-in-tests")
+        .env("WEAVE_SKILL_OFFLINE", "1")
+        .env("XDG_STATE_HOME", temporary.0.join("state"))
         .args(["new", "ReportFixture", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -2211,17 +2215,40 @@ fn cli_refresh_upgrades_a_stock_skill_and_keeps_edited_and_extra_files() {
     let temporary = TestDirectory::new();
     let output = weave_command()
         .current_dir(&temporary.0)
-        .args(["new", "SkillDemo", "--with-agent-skill", "codex"])
+        .args(["new", "SkillDemo", "--with-skill", "codex"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let project = temporary.0.join("SkillDemo");
-    let skill = project.join(".agents/skills/mayaflux-weave");
-    let entry = skill.join("SKILL.md");
+    let skills = project.join(".agents/skills");
+    let skill = skills.join("mayaflux-weave");
+
+    // Make it what 0.6.2-dev left: one folder, a snapshot, no marker.
+    fs::remove_dir_all(skills.join("mayaflux")).unwrap();
+    fs::remove_file(skill.join(".weave-skill.json")).unwrap();
     let older = include_bytes!("fixtures/skills/v0.6.2-dev/SKILL.md");
+    let entry = skill.join("SKILL.md");
     fs::write(&entry, older).unwrap();
-    let missing = skill.join("guide-snapshot/references/creative-projects.md");
-    fs::remove_file(&missing).unwrap();
+    fs::create_dir_all(skill.join("guide-snapshot/references")).unwrap();
+    fs::create_dir_all(skill.join("scripts")).unwrap();
+    for (name, contents) in [
+        (
+            "guide-snapshot/SKILL.md",
+            &include_bytes!("fixtures/skills/v0.6.2-dev/guide-snapshot/SKILL.md")[..],
+        ),
+        (
+            "guide-snapshot/SNAPSHOT.md",
+            include_bytes!("fixtures/skills/v0.6.2-dev/guide-snapshot/SNAPSHOT.md"),
+        ),
+        (
+            "scripts/fetch-guide.sh",
+            include_bytes!("fixtures/skills/v0.6.2-dev/scripts/fetch-guide.sh"),
+        ),
+    ] {
+        fs::write(skill.join(name), contents).unwrap();
+    }
+    let edited_snapshot = skill.join("guide-snapshot/references/live-coding.md");
+    fs::write(&edited_snapshot, "My snapshot notes").unwrap();
     let edited = skill.join("references/host-setup.md");
     fs::write(&edited, "Local design guidance").unwrap();
     let extra = skill.join("my-notes.md");
@@ -2238,17 +2265,25 @@ fn cli_refresh_upgrades_a_stock_skill_and_keeps_edited_and_extra_files() {
         String::from_utf8(output.stdout).unwrap()
     };
     let preview = run("--refresh");
-    assert!(preview.contains("SKILL.md") && preview.contains("creative-projects.md"));
+    assert!(preview.contains("Removed") && preview.contains("guide-snapshot"));
     assert!(preview.contains("locally edited skill file"));
     assert_eq!(fs::read(&entry).unwrap(), older);
-    assert!(!missing.exists());
+    assert!(!skills.join("mayaflux").exists());
 
     run("--refresh-apply");
     assert_eq!(
-        fs::read(&entry).unwrap(),
-        include_bytes!("../resources/skills/mayaflux-weave/SKILL.md")
+        fs::read_to_string(&entry).unwrap(),
+        project_copy(include_str!("../resources/skills/mayaflux-weave/SKILL.md"))
     );
-    assert!(missing.is_file());
+    assert!(skills.join("mayaflux/SKILL.md").is_file());
+    assert!(skills.join("mayaflux/.weave-skill.json").is_file());
+    assert!(skill.join(".weave-skill.json").is_file());
+    assert!(!skill.join("guide-snapshot/SKILL.md").exists());
+    assert!(!skill.join("scripts").exists());
+    assert_eq!(
+        fs::read_to_string(&edited_snapshot).unwrap(),
+        "My snapshot notes"
+    );
     assert_eq!(
         fs::read_to_string(&edited).unwrap(),
         "Local design guidance"
@@ -2259,13 +2294,16 @@ fn cli_refresh_upgrades_a_stock_skill_and_keeps_edited_and_extra_files() {
         fs::read(
             candidate
                 .path()
-                .join(".agents/skills/mayaflux-weave/SKILL.md"),
+                .join(".agents/skills/mayaflux-weave/guide-snapshot/SNAPSHOT.md"),
         )
-        .is_ok_and(|contents| contents == older)
+        .is_ok()
     }));
 
     let updated = run("--refresh");
-    assert!(updated.contains("No bundled project file updates are pending"));
+    assert!(
+        updated.contains("No bundled project file updates are pending"),
+        "{updated}"
+    );
     assert!(updated.contains("locally edited skill file"));
 }
 
@@ -2336,4 +2374,368 @@ fn a_missing_vscode_still_leaves_a_complete_project_and_says_what_to_do() {
     assert!(temporary.0.join("NoEditor/.vscode/launch.json").is_file());
     let help = weave(&["--help"], &temporary.0);
     assert!(String::from_utf8_lossy(&help.stdout).contains("--vscode-setup"));
+}
+
+/// Runs Weave with a home, state folder and SDK location of its own.
+fn isolated(temporary: &TestDirectory, arguments: &[&str]) -> std::process::Output {
+    weave_command()
+        .args(arguments)
+        .current_dir(&temporary.0)
+        .env("HOME", &temporary.0)
+        .env("USERPROFILE", &temporary.0)
+        .env("LOCALAPPDATA", temporary.0.join("local"))
+        .env("XDG_STATE_HOME", temporary.0.join("state"))
+        .env("MAYAFLUX_ROOT", temporary.0.join("sdk"))
+        .output()
+        .unwrap()
+}
+
+fn printed(output: std::process::Output) -> String {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn isolated_log(temporary: &TestDirectory) -> PathBuf {
+    if cfg!(target_os = "windows") {
+        temporary.0.join("local/weave_install.log")
+    } else if cfg!(target_os = "macos") {
+        temporary.0.join("Library/Logs/Weave/install.log")
+    } else {
+        temporary.0.join("state/weave/install.log")
+    }
+}
+
+fn write_failed_install(temporary: &TestDirectory) {
+    let log = isolated_log(temporary);
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(
+        log,
+        "=== Weave 0.6.2 macos aarch64: install stable ===\nStage: Install MayaFlux\n  brew said no\nInstall failed: brew broke\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn help_leads_with_the_log_and_assist() {
+    let temporary = TestDirectory::new();
+    let help = printed(isolated(&temporary, &["--help"]));
+    let mut lines = help.lines();
+    assert_eq!(
+        lines.next().unwrap(),
+        format!(
+            "Install failed? The log is at {}",
+            isolated_log(&temporary).display()
+        )
+    );
+    assert_eq!(
+        lines.next().unwrap(),
+        "Weave assist    See what went wrong, and add the Weave and MayaFlux skill"
+    );
+}
+
+#[test]
+fn every_subcommand_answers_help() {
+    let temporary = TestDirectory::new();
+    for arguments in [
+        &["install", "--help"][..],
+        &["install-cli", "--help"],
+        &["new", "--help"],
+        &["manage", "--help"],
+        &["community", "-h"],
+        &["assist", "--help"],
+        &["assist", "skill", "--help"],
+    ] {
+        let help = printed(isolated(&temporary, arguments));
+        assert!(help.contains("Usage:"), "{arguments:?}");
+    }
+    assert_eq!(fs::read_dir(&temporary.0).unwrap().count(), 0);
+}
+
+#[test]
+fn assist_reports_a_failed_install() {
+    let temporary = TestDirectory::new();
+    write_failed_install(&temporary);
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(status.contains("MayaFlux: not installed"), "{status}");
+    assert!(status.contains("Last install: stable, failed at Install MayaFlux: brew broke"));
+    assert!(status.contains(&format!(
+        "Install log: {}",
+        isolated_log(&temporary).display()
+    )));
+    assert!(status.contains("install stable"));
+    let report = printed(isolated(&temporary, &["assist", "report"]));
+    assert!(
+        report.contains("System: ") && report.contains("brew said no"),
+        "{report}"
+    );
+}
+
+#[test]
+fn assist_without_a_log_says_none_recorded() {
+    let temporary = TestDirectory::new();
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(status.starts_with(concat!("Weave ", env!("CARGO_PKG_VERSION"), ": ")));
+    assert!(status.contains("Last install: none recorded"), "{status}");
+    assert!(status.contains("Skill: not added"));
+    assert!(status.contains("assist skill <claude|codex|copilot>"));
+}
+
+#[test]
+fn assist_names_an_installed_mayaflux() {
+    let temporary = TestDirectory::new();
+    let data = temporary.0.join("sdk/share/MayaFlux");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join(".version"), r#"{"version":"0.6.0"}"#).unwrap();
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(status.contains("MayaFlux: 0.6.0 at "), "{status}");
+    assert!(status.contains("new <name>"));
+}
+
+#[test]
+fn assist_skill_claude_uses_the_config_folder() {
+    let temporary = TestDirectory::new();
+    let config = temporary.0.join("config");
+    let output = weave_command()
+        .args(["assist", "skill", "claude"])
+        .env("HOME", &temporary.0)
+        .env("USERPROFILE", &temporary.0)
+        .env("XDG_STATE_HOME", temporary.0.join("state"))
+        .env("CLAUDE_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    printed(output);
+    assert!(config.join("skills/mayaflux-weave/SKILL.md").is_file());
+    assert!(config.join("skills/mayaflux/SKILL.md").is_file());
+    assert!(!temporary.0.join(".claude").exists());
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(
+        status.contains("config") && !status.contains("Skill: not added"),
+        "{status}"
+    );
+}
+
+#[test]
+fn assist_skill_writes_home_project_and_named_folders() {
+    let temporary = TestDirectory::new();
+    printed(isolated(
+        &temporary,
+        &["assist", "skill", "codex", "--project", "."],
+    ));
+    assert!(
+        temporary
+            .0
+            .join(".agents/skills/mayaflux-weave/SKILL.md")
+            .is_file()
+    );
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(
+        status.contains("Skill: not added"),
+        "a project copy is not recorded: {status}"
+    );
+
+    printed(isolated(&temporary, &["assist", "skill", "--to", "other"]));
+    assert!(temporary.0.join("other/mayaflux/SKILL.md").is_file());
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(status.contains("other"), "{status}");
+
+    printed(isolated(&temporary, &["assist", "skill", "copilot"]));
+    assert!(
+        temporary
+            .0
+            .join(".agents/skills/mayaflux/SKILL.md")
+            .is_file()
+    );
+}
+
+#[test]
+fn assist_skill_update_keeps_edits_and_drops_deleted_folders() {
+    let temporary = TestDirectory::new();
+    printed(isolated(&temporary, &["assist", "skill", "--to", "kept"]));
+    printed(isolated(&temporary, &["assist", "skill", "--to", "gone"]));
+    fs::write(temporary.0.join("kept/mayaflux-weave/SKILL.md"), "mine").unwrap();
+    fs::remove_dir_all(temporary.0.join("gone")).unwrap();
+    let update = printed(isolated(&temporary, &["assist", "skill", "--update"]));
+    assert!(
+        update.contains("Kept") && update.contains("SKILL.md"),
+        "{update}"
+    );
+    assert!(
+        update.contains("gone") && update.contains("no longer"),
+        "{update}"
+    );
+    assert!(!temporary.0.join("gone").exists());
+    let again = printed(isolated(&temporary, &["assist", "skill", "--update"]));
+    assert!(!again.contains("gone"), "{again}");
+    assert_eq!(
+        fs::read_to_string(temporary.0.join("kept/mayaflux-weave/SKILL.md")).unwrap(),
+        "mine"
+    );
+}
+
+#[test]
+fn assist_refuses_what_it_does_not_know() {
+    let temporary = TestDirectory::new();
+    for arguments in [
+        &["assist", "bogus"][..],
+        &["assist", "skill", "gemini"],
+        &["assist", "skill", "--to"],
+        &["assist", "skill", "claude", "--to", "x"],
+        &["assist", "skill", "claude", "--project"],
+        &["assist", "skill", "claude", "--project", "missing"],
+    ] {
+        let output = isolated(&temporary, arguments);
+        assert!(!output.status.success(), "{arguments:?} {output:?}");
+    }
+    let names = printed(isolated(&temporary, &["assist", "skill"]));
+    for name in ["claude", "codex", "copilot"] {
+        assert!(names.contains(name), "{names}");
+    }
+}
+
+#[test]
+fn no_help_or_message_says_ai_or_agent() {
+    let temporary = TestDirectory::new();
+    write_failed_install(&temporary);
+    for arguments in [
+        &["--help"][..],
+        &["assist"],
+        &["assist", "report"],
+        &["assist", "skill"],
+        &["assist", "skill", "claude"],
+    ] {
+        let text = printed(isolated(&temporary, arguments)).to_lowercase();
+        let words = text.split(|character: char| !character.is_alphanumeric());
+        for word in words {
+            assert!(word != "ai" && word != "agent", "{arguments:?}: {text}");
+        }
+    }
+}
+
+#[test]
+fn an_install_with_a_typo_records_nothing() {
+    let temporary = TestDirectory::new();
+    write_failed_install(&temporary);
+    let before = fs::read(isolated_log(&temporary)).unwrap();
+    let output = isolated(&temporary, &["install", "stabel"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("stabel"));
+    assert_eq!(fs::read(isolated_log(&temporary)).unwrap(), before);
+    for touched in [".local", ".zshenv", ".profile", ".bashrc"] {
+        assert!(!temporary.0.join(touched).exists(), "{touched}");
+    }
+}
+
+#[test]
+fn assist_report_names_the_system_and_the_command() {
+    let temporary = TestDirectory::new();
+    write_failed_install(&temporary);
+    printed(isolated(&temporary, &["assist", "skill", "--to", "skills"]));
+    let report = printed(isolated(&temporary, &["assist", "report"]));
+    let system = report
+        .lines()
+        .find(|line| line.starts_with("System: "))
+        .unwrap();
+    assert!(system.len() > "System: ".len(), "{system}");
+    let help = report
+        .lines()
+        .find(|line| line.starts_with("Help: "))
+        .unwrap();
+    assert!(help.ends_with(" assist"), "{help}");
+}
+
+#[test]
+fn assist_does_not_invite_a_second_install_while_one_may_be_running() {
+    let temporary = TestDirectory::new();
+    let log = isolated_log(&temporary);
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(
+        &log,
+        "=== Weave 0.6.2 macos aarch64: install stable ===\nStage: Install MayaFlux\n",
+    )
+    .unwrap();
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(
+        status.contains("stopped at Install MayaFlux, or is still running"),
+        "{status}"
+    );
+    assert!(
+        status.contains("Next: if no install is running"),
+        "{status}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn assist_answers_before_it_asks_the_network() {
+    use std::io::BufRead;
+    use std::os::unix::fs::PermissionsExt;
+
+    let temporary = TestDirectory::new();
+    printed(isolated(&temporary, &["assist", "skill", "--to", "skills"]));
+    let tools = temporary.0.join("tools");
+    fs::create_dir(&tools).unwrap();
+    let curl = tools.join("curl");
+    fs::write(&curl, "#!/bin/sh\nexec /bin/sleep 6\n").unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let started = std::time::Instant::now();
+    let mut child = weave_command()
+        .arg("assist")
+        .current_dir(&temporary.0)
+        .env("HOME", &temporary.0)
+        .env("XDG_STATE_HOME", temporary.0.join("state"))
+        .env("MAYAFLUX_ROOT", temporary.0.join("sdk"))
+        .env("PATH", &tools)
+        .env_remove("WEAVE_SKILL_OFFLINE")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    let answered = started.elapsed();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(first.starts_with("Weave "), "{first}");
+    assert!(answered < std::time::Duration::from_secs(4), "{answered:?}");
+}
+
+#[test]
+fn assist_skill_project_leaves_an_existing_copy_to_refresh() {
+    let temporary = TestDirectory::new();
+    let arguments = ["assist", "skill", "codex", "--project", "."];
+    printed(isolated(&temporary, &arguments));
+    let again = printed(isolated(&temporary, &arguments));
+    assert!(again.contains("already"), "{again}");
+    let entry = temporary.0.join(".agents/skills/mayaflux-weave/SKILL.md");
+    let reference = temporary
+        .0
+        .join(".agents/skills/mayaflux-weave/references/host-setup.md");
+    fs::write(&entry, "an older copy").unwrap();
+    fs::remove_file(&reference).unwrap();
+    let output = isolated(&temporary, &arguments);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--refresh"));
+    assert_eq!(fs::read_to_string(&entry).unwrap(), "an older copy");
+    assert!(!reference.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_guide_folder_is_kept_and_the_rest_is_still_added() {
+    let temporary = TestDirectory::new();
+    let elsewhere = temporary.0.join("guide-checkout");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::create_dir(temporary.0.join("skills")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, temporary.0.join("skills/mayaflux")).unwrap();
+    let added = printed(isolated(&temporary, &["assist", "skill", "--to", "skills"]));
+    assert!(added.contains("Kept") && added.contains("link"), "{added}");
+    assert!(temporary.0.join("skills/mayaflux-weave/SKILL.md").is_file());
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+    let status = printed(isolated(&temporary, &["assist"]));
+    assert!(
+        status.contains("skills") && !status.contains("Skill: not added"),
+        "{status}"
+    );
 }

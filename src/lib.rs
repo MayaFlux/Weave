@@ -5,6 +5,7 @@ pub mod filesystem;
 mod git;
 pub mod gui;
 pub mod operations;
+pub mod paths;
 pub(crate) mod platform;
 pub mod process;
 pub mod resources;

@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod assist;
 pub mod cli_access;
 pub mod community;
 pub mod community_manifest;
@@ -11,5 +12,6 @@ pub mod project_options;
 pub mod project_refresh;
 pub mod project_run_report;
 pub mod project_validation;
+pub mod skill;
 pub mod vscode;
 pub mod weave_release;

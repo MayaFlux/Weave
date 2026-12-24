@@ -30,6 +30,8 @@ export component InstallDialog inherits Rectangle {
     callback show_external_installer;
     callback close;
     callback retry;
+    callback copy_report;
+    callback open_log;
     callback open_driver_download(string);
 
     width: 100%;
@@ -139,6 +141,14 @@ export component InstallDialog inherits Rectangle {
                 }
             }
             HorizontalBox {
+                if !root.busy && root.failed: Button {
+                    text: "Copy report";
+                    clicked => { root.copy_report(); }
+                }
+                if !root.busy && root.failed: Button {
+                    text: "Open log";
+                    clicked => { root.open_log(); }
+                }
                 Rectangle { horizontal-stretch: 1; background: transparent; }
                 if root.busy && root.waiting_external: Button {
                     text: "Show Apple's installer";

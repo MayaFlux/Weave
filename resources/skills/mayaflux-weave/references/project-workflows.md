@@ -1,28 +1,19 @@
 # Project and community workflows
 
-Commands use `Weave` as shorthand for the executable identified in [SKILL.md](../SKILL.md). Quote project and destination paths that contain spaces.
+Commands use `Weave` as shorthand for the executable described in [SKILL.md](../SKILL.md). Quote project and destination paths that contain spaces.
 
-## Locate Weave and the project skill
+## First look at a project
 
-Use the capital-W `Weave` executable and its top-level `--help`. If a legacy shell script or another program has taken that name, locate the [packaged version](https://github.com/MayaFlux/Weave/releases).
+1. A Weave project has `src/user_project.hpp`, `cmake/mayaflux.cmake` and `community.cmake`.
+2. `Weave assist` shows whether MayaFlux is installed and whether an install is unfinished.
+3. `Weave manage <project> --validate`; follow its `[FIX]` lines.
+4. Build before changing anything, so later errors are known to be new.
 
-| OS | Typical packaged command |
-| --- | --- |
-| Linux | Downloaded `Weave-linux.AppImage` or `~/.local/bin/Weave` |
-| macOS | `/Applications/Weave.app/Contents/MacOS/Weave` |
-| Windows | Downloaded `Weave-windows.exe` or `%USERPROFILE%/.local/bin/Weave.exe` |
+## Add the skill
 
-An AppImage requires host FUSE. Use the actual download name or full installed path. `Weave install-cli` sets up CLI access when the user requests it.
+`Weave assist skill <claude|codex|copilot>` adds it for every project on the machine; `--project <folder>` adds it to one project, to be committed with it. `--with-skill <claude|codex|copilot>` on `Weave new` or `Weave manage` does the same for a project. `--to <folder>` writes to any other skills folder. Locally edited files are kept.
 
-Install the project skill through `Weave new <name> [destination] --with-agent-skill <agent>` or `Weave manage <project> --with-agent-skill <agent>`. The agent choices are `codex`, `claude` and `copilot`. For a hand-authored project, copy the complete, version-matched skill folder from a Weave checkout's `resources/skills/mayaflux-weave/` or an existing installed copy into the agent's project skill location:
-
-| Agent | Destination |
-| --- | --- |
-| Codex | `.agents/skills/mayaflux-weave/` |
-| Claude Code | `.claude/skills/mayaflux-weave/` |
-| Copilot | `.github/skills/mayaflux-weave/` |
-
-Preserve existing instructions and custom skill files. Projects already using Weave can review compatible bundled skill updates through `Weave manage <project> --refresh` or **Refresh Project Files**. Keep locally edited files and include any missing bundled references when updating the entry point. Preview the other template changes and skip unrelated files when the user only wants a skill update.
+A project's copy is updated by `Weave manage <project> --refresh`. Preview the other template changes and skip unrelated files when the person only wants the skill updated.
 
 ## Create and build a project
 
@@ -57,6 +48,17 @@ cmake --build --preset release
 
 A `debug` preset also exists. Run `./build/AudioDemo` on Linux or macOS or `.\build\AudioDemo.exe` on Windows from the project root. If the optional asset fetch reported a failure, the created project remains available. Retry in Manage after resolving the error.
 
+## VS Code
+
+- Setup is on by default for `Weave new`: it writes `.vscode/` and installs the C/C++ and CMake Tools extensions into the person's VS Code. `--no-vscode` skips both. For an existing project: `Weave manage <project> --vscode-setup`, which keeps edited files.
+- Inside VS Code the CMake presets are off and CMake Tools builds into the same `build/` folder as the presets, Release by default.
+- F5 debugs what was built. For breakpoints, choose the Debug variant first.
+- A refresh offers the `.vscode` files even to a project created with `--no-vscode`; skip them there.
+
+## Community modules
+
+Add one from the registry with `Weave manage <project> <module>`, or several separated by commas. Weave checks compatibility and registers it in `community.cmake`; it does not review the code, so read it first. Rebuild afterwards. Finding, inspecting and writing modules: [community](../../mayaflux/references/community.md).
+
 ## Manage and refresh
 
 These change more than the project or overwrite the person's files; follow your permission settings with the person for them, and say clearly in your reply when you ran one: `Weave install` (changes the machine, may need a password; moving between stable and development needs `--replace-conflict`), `--refresh-apply` (replaces project files with templates; preview with `--refresh` and skip every file holding the person's work), and `--replace-shader-conflicts` (overwrites their shaders of the same name).
@@ -68,12 +70,12 @@ These change more than the project or overwrite the person's files; follow your 
 
 ## Live coding
 
-Enable Lila with `Weave new ... --with-lila` or `Weave manage <project-dir> --with-lila`, then configure and build. That links the live coding host; the program must also start a session in `compose()` and define `MAYAFLUX_LIVE` to expose its objects. [Live coding](../guide-snapshot/references/live-coding.md) has the code, the socket and protocol, both editor plugins ([LilaCode](https://github.com/MayaFlux/LilaCode) for VS Code, [lila.nvim](https://github.com/MayaFlux/lila.nvim) for Neovim) and diagnosis.
+Enable Lila with `Weave new ... --with-lila` or `Weave manage <project-dir> --with-lila`, then configure and build. That links the live coding host; the program must also start a session in `compose()` and define `MAYAFLUX_LIVE` to expose its objects. [Live coding](../../mayaflux/references/live-coding.md) has the code, the socket and protocol, both editor plugins ([LilaCode](https://github.com/MayaFlux/LilaCode) for VS Code, [lila.nvim](https://github.com/MayaFlux/lila.nvim) for Neovim) and diagnosis.
 
 ## Fetch documentation
 
-See [project context and sources](../guide-snapshot/references/project-context.md) for the installed and website documentation snapshots, compatibility checks and source lookup.
+See [project context and sources](../../mayaflux/references/project-context.md) for the installed and website documentation snapshots, compatibility checks and source lookup.
 
-## Fetch or create a community module
+## Create a community module
 
-Use [community exports](../guide-snapshot/references/community-export.md) for the existing registry and module scaffolder workflow, extracting a reusable component from a project, manifest declarations, independent tests and preparation for publishing.
+Use [community exports](../../mayaflux/references/community-export.md) for the existing registry and module scaffolder workflow, extracting a reusable component from a project, manifest declarations, independent tests and preparation for publishing.

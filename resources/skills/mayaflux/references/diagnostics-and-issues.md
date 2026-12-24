@@ -1,8 +1,6 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Diagnostics, fixes, and issue preparation
 
-Use the [project context reference](project-context.md) to identify the configured MayaFlux package and actual build. For a setup or package-manager failure, use Weave's own skill (`mayaflux-weave`, installed with `Weave new` or `Weave manage` and `--with-agent-skill`).
+Use the [project context reference](project-context.md) to identify the configured MayaFlux package and actual build. For a setup or package-manager failure, use Weave's own skill (`mayaflux-weave`, added with `Weave assist skill <claude|codex|copilot>`).
 
 ## Find the failing stage
 

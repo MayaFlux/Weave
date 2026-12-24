@@ -189,7 +189,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: 
                 copy_shader_sources: window.get_copy_shader_sources(),
                 fetch_assets: !selected.is_empty(),
                 fetch_docs: window.get_fetch_docs(),
-                agent_skill: None,
+                skill: None,
             };
 
             let worker = creation.clone();

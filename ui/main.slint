@@ -125,6 +125,12 @@ export component MainWindow inherits Window {
     in-out property <int> install_selected_page: 0;
     in-out property <bool> install_failed: false;
     in-out property <string> install_summary;
+    in-out property <string> install_report;
+    callback open_log();
+    public function copy_report() {
+        report_clipboard.select-all();
+        report_clipboard.copy();
+    }
     in-out property <float> install_fraction: -1;
     in-out property <[InstallationAdvisory]> install_advisories;
 
@@ -334,7 +340,17 @@ export component MainWindow inherits Window {
         }
 
         // Dialogs are layered above whichever screen is active.
+        // Slint reaches the clipboard through a text field, so the report has one.
+        report_clipboard := TextInput {
+            width: 0px;
+            height: 0px;
+            read-only: true;
+            single-line: false;
+            text: root.install_report;
+        }
         if root.install_progress_open: InstallDialog {
+            copy_report => { root.copy_report(); }
+            open_log => { root.open_log(); }
             steps: root.install_progress_steps;
             active: root.install_active_page;
             selected <=> root.install_selected_page;

@@ -2,6 +2,7 @@
 
 use crate::filesystem::resolve_selected_directory;
 use crate::operations::assets;
+use crate::operations::assist;
 use crate::operations::community::{
     CommunityCreationResult, CommunityModuleOptions, create_community_module,
 };
@@ -13,12 +14,14 @@ use crate::operations::project::{
 use crate::operations::project_docs::fetch_project_docs;
 use crate::operations::project_from::{FolderRequest, create_from_folder};
 use crate::operations::project_options::{
-    AgentSkill, ShaderConflictPolicy, apply_project_options, install_agent_skill,
+    ShaderConflictPolicy, add_project_copy, apply_project_options, install_project_skill,
 };
 use crate::operations::project_refresh::{self, Difference};
 use crate::operations::project_run_report::{RunReportOptions, run_project_report};
 use crate::operations::project_validation::validate_project;
+use crate::operations::skill::{SkillHost, bundled, fetch, registry};
 use crate::operations::vscode;
+use crate::paths;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -48,9 +51,35 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
         println!("{info}");
         return ExitCode::SUCCESS;
     }
-    if arguments[0] == "--help" || arguments[0] == "-h" {
+    const COMMANDS: [&str; 6] = [
+        "assist",
+        "community",
+        "install",
+        "install-cli",
+        "manage",
+        "new",
+    ];
+    let help = |argument: &String| argument == "--help" || argument == "-h";
+    if help(&arguments[0])
+        || (COMMANDS.contains(&arguments[0].as_str()) && arguments[1..].iter().any(help))
+    {
         print_usage();
         return ExitCode::SUCCESS;
+    }
+
+    if arguments[0] == "assist" {
+        return match run_assist(&arguments[1..]) {
+            Ok(message) => {
+                if !message.is_empty() {
+                    println!("{message}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("[Weave ERROR] {error}");
+                ExitCode::FAILURE
+            }
+        };
     }
 
     if arguments[0] == "install-cli" {
@@ -59,8 +88,8 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         return match crate::operations::cli_access::install() {
-            Ok(message) => {
-                println!("{message}");
+            Ok(access) => {
+                println!("{}", access.message);
                 ExitCode::SUCCESS
             }
             Err(error) => {
@@ -71,9 +100,16 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
     }
 
     if arguments[0] == "install" {
+        // The elevated Windows worker leaves this to the process that started it.
+        let worker = arguments
+            .iter()
+            .any(|argument| argument.starts_with("--windows-install-pipe="));
         return match run_install(&arguments[1..]) {
             Ok(message) => {
                 println!("{message}");
+                if !worker {
+                    keep_skill_current();
+                }
                 ExitCode::SUCCESS
             }
             Err(error) => {
@@ -101,7 +137,10 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
 
     if arguments[0] == "manage" {
         return match run_manage(&arguments[1..]) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => {
+                keep_skill_current();
+                ExitCode::SUCCESS
+            }
             Err(error) => {
                 eprintln!("[Weave ERROR] {error}");
                 ExitCode::FAILURE
@@ -164,6 +203,7 @@ pub fn run_cli(arguments: &[String]) -> ExitCode {
             if incomplete {
                 ExitCode::FAILURE
             } else {
+                keep_skill_current();
                 ExitCode::SUCCESS
             }
         }
@@ -207,6 +247,10 @@ fn run_install(arguments: &[String]) -> Result<String, String> {
     let channel = channel.ok_or_else(|| {
         "Usage: Weave install <stable|development> [--replace-conflict] [--no-cli]".to_owned()
     })?;
+    // Refused before CLI setup and the log, so a typo changes nothing.
+    if !matches!(channel, "stable" | "development") {
+        return Err(format!("Unsupported MayaFlux install channel: {channel}"));
+    }
     #[cfg(target_os = "windows")]
     if let Some(pipe) = install_pipe {
         return crate::platform::install_windows_worker(channel, replace_conflict, pipe, &|line| {
@@ -214,23 +258,31 @@ fn run_install(arguments: &[String]) -> Result<String, String> {
         })
         .map_err(|error| error.to_string());
     }
-    #[cfg(target_os = "linux")]
-    let password = read_linux_install_password(channel, replace_conflict)?;
-    #[cfg(not(target_os = "linux"))]
-    let password: Option<String> = None;
-    let message =
-        install::install_mayaflux(channel, replace_conflict, password.as_deref(), |line| {
-            println!("{line}")
-        })
-        .map_err(|error| error.to_string())?;
-    if install_cli_access {
-        match crate::operations::cli_access::install() {
-            Ok(line) => println!("{line}"),
-            Err(error) => eprintln!(
-                "[Weave WARNING] MayaFlux was installed, but CLI setup needs attention: {error}"
-            ),
-        }
-    }
+    let (record, log_path, weave) =
+        install::open_log(channel, |line| eprintln!("[Weave WARNING] {line}"));
+    let setup = || crate::operations::cli_access::install().map(|access| access.message);
+    let setup: &dyn Fn() -> Result<String, String> = &setup;
+    let message = install::attempt::run(
+        &record,
+        &log_path,
+        &weave,
+        install_cli_access.then_some(setup),
+        || {
+            #[cfg(target_os = "linux")]
+            let password = read_linux_install_password(channel, replace_conflict)?;
+            #[cfg(not(target_os = "linux"))]
+            let password: Option<String> = None;
+            install::install_mayaflux(
+                channel,
+                replace_conflict,
+                password.as_deref(),
+                &record,
+                |line| println!("{line}"),
+            )
+        },
+        &|line| println!("{line}"),
+    )
+    .map_err(|error| error.to_string())?;
     Ok(message)
 }
 
@@ -238,7 +290,7 @@ fn run_install(arguments: &[String]) -> Result<String, String> {
 fn read_linux_install_password(
     channel: &str,
     replace_conflict: bool,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, install::InstallError> {
     use std::io::{BufRead, IsTerminal, Write};
     use std::os::fd::AsRawFd;
 
@@ -246,11 +298,11 @@ fn read_linux_install_password(
     if !stdin.is_terminal() {
         return Ok(None);
     }
-    let conflict = install::check_mayaflux_conflict(channel).map_err(|error| error.to_string())?;
+    let conflict = install::check_mayaflux_conflict(channel)?;
     if let Some(installed_formula) = conflict
         && !replace_conflict
     {
-        return Err(install::InstallError::Conflict { installed_formula }.to_string());
+        return Err(install::InstallError::Conflict { installed_formula });
     }
 
     struct RestoreEcho {
@@ -266,18 +318,18 @@ fn read_linux_install_password(
     let fd = stdin.as_raw_fd();
     let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
     if unsafe { libc::tcgetattr(fd, &mut original) } != 0 {
-        return Err(format!(
+        return Err(install::InstallError::Failed(format!(
             "Could not read terminal settings for installation password: {}",
             std::io::Error::last_os_error()
-        ));
+        )));
     }
     let mut hidden = original;
     hidden.c_lflag &= !libc::ECHO;
     if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &hidden) } != 0 {
-        return Err(format!(
+        return Err(install::InstallError::Failed(format!(
             "Could not hide installation password input: {}",
             std::io::Error::last_os_error()
-        ));
+        )));
     }
     let restore = RestoreEcho { fd, original };
     eprint!("Password for MayaFlux installation: ");
@@ -290,11 +342,15 @@ fn read_linux_install_password(
     eprintln!();
     let count = result.map_err(|error| format!("Could not read installation password: {error}"))?;
     if count == 0 {
-        return Err("Installation password input ended before a password was entered.".into());
+        return Err(install::InstallError::Failed(
+            "Installation password input ended before a password was entered.".to_owned(),
+        ));
     }
     password.truncate(password.trim_end_matches(['\r', '\n']).len());
     if password.is_empty() {
-        return Err("Installation password cannot be empty.".into());
+        return Err(install::InstallError::Failed(
+            "Installation password cannot be empty.".to_owned(),
+        ));
     }
     Ok(Some(password))
 }
@@ -322,7 +378,9 @@ fn run_new(arguments: &[String]) -> Result<CreatedProjects, String> {
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--with-lila" => options.with_lila = true,
-            "--with-agent-skill" => read_agent_skill(&mut options.agent_skill, arguments.next())?,
+            "--with-skill" | "--with-agent-skill" => {
+                read_skill(&mut options.skill, arguments.next())?
+            }
             "--no-vscode" => options.with_vscode = false,
             "--copy-shader-sources" => options.copy_shader_sources = true,
             "--fetch-assets" => options.fetch_assets = true,
@@ -423,18 +481,91 @@ fn run_new_from(
     })
 }
 
-fn read_agent_skill(
-    selected: &mut Option<AgentSkill>,
-    argument: Option<&String>,
-) -> Result<(), String> {
-    if selected.is_some() {
-        return Err("Specify --with-agent-skill once.".to_owned());
+const ASSIST_USAGE: &str = "Usage: Weave assist [report]\n       Weave assist skill <claude|codex|copilot> [--project <folder>]\n       Weave assist skill --to <folder>\n       Weave assist skill --update";
+
+fn run_assist(arguments: &[String]) -> Result<String, String> {
+    let env: paths::Env = &paths::process_env;
+    let weave = crate::operations::cli_access::stable_executable();
+    let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
+    let written = |messages: Vec<String>| {
+        if messages.is_empty() {
+            "The skill is current.".to_owned()
+        } else {
+            messages.join("\n")
+        }
+    };
+    // A home or named folder is recorded, so later runs keep it current.
+    let add = |folder: &Path| {
+        let messages = registry::write_all(folder, &bundled(&weave))?;
+        registry::remember(env, folder)?;
+        Ok::<_, String>(written(messages))
+    };
+    match arguments.as_slice() {
+        [] => {
+            // Printed first: diagnosis must not wait on a network that may be the fault.
+            println!("{}", assist::status(env, &weave));
+            Ok(refresh_skill(false).join("\n"))
+        }
+        ["report"] => Ok(assist::report(env, &weave)),
+        ["skill"] => Ok(skill_folders(env)),
+        ["skill", "--update"] => Ok(written(refresh_skill(true))),
+        ["skill", "--to", folder] => add(Path::new(folder)),
+        ["skill", name] => add(&name.parse::<SkillHost>()?.home_dir(env)?),
+        ["skill", name, "--project", project] => {
+            let host = name.parse::<SkillHost>()?;
+            let project = resolve_selected_directory(Path::new(project))?;
+            let folder = project.join(host.project_dir());
+            crate::filesystem::no_links(&folder)?;
+            let added = add_project_copy(&folder).map_err(|error| error.to_string())?;
+            Ok(if added {
+                format!("Added the MayaFlux skill to {}", folder.display())
+            } else {
+                format!("The MayaFlux skill is already in {}", folder.display())
+            })
+        }
+        _ => Err(ASSIST_USAGE.to_owned()),
     }
-    *selected = Some(
-        argument
-            .ok_or("Missing agent for --with-agent-skill")?
-            .parse()?,
+}
+
+fn skill_folders(env: paths::Env) -> String {
+    let mut lines = vec!["Weave assist skill <name> adds the skill for every project:".to_owned()];
+    for (name, host) in ["claude", "codex", "copilot"].iter().zip(SkillHost::ALL) {
+        let folder = host
+            .home_dir(env)
+            .map_or_else(|error| error, |folder| folder.display().to_string());
+        lines.push(format!("  {name:<8} {folder}"));
+    }
+    lines.push(
+        "Add --project <folder> for one project, or use --to <folder> for any other skills folder."
+            .to_owned(),
     );
+    lines.join("\n")
+}
+
+/// Updates the skill folders asked for earlier; says only what changed.
+fn refresh_skill(force: bool) -> Vec<String> {
+    let env: paths::Env = &paths::process_env;
+    if registry::folders(env).is_empty() {
+        return Vec::new();
+    }
+    let weave = crate::operations::cli_access::stable_executable();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    registry::refresh(env, &weave, &fetch::curl, now, force)
+}
+
+fn keep_skill_current() {
+    for message in refresh_skill(false) {
+        println!("{message}");
+    }
+}
+
+fn read_skill(selected: &mut Option<SkillHost>, argument: Option<&String>) -> Result<(), String> {
+    if selected.is_some() {
+        return Err("Specify --with-skill once.".to_owned());
+    }
+    *selected = Some(argument.ok_or("Missing name for --with-skill")?.parse()?);
     Ok(())
 }
 
@@ -468,7 +599,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
     let mut asset_ids = Vec::new();
     let mut list_assets = false;
     let mut asset_tag = None;
-    let mut agent_skill = None;
+    let mut skill = None;
     let mut project_asset_manifest = None;
     let mut replace_shader_conflicts = false;
     let mut validate = false;
@@ -492,7 +623,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
                     .to_path_buf(),
             ),
             "--with-lila" => with_lila = true,
-            "--with-agent-skill" => read_agent_skill(&mut agent_skill, arguments.next())?,
+            "--with-skill" | "--with-agent-skill" => read_skill(&mut skill, arguments.next())?,
             "--copy-shader-sources" => copy_shader_sources = true,
             "--fetch-assets" => fetch_assets = true,
             "--fetch-docs" => fetch_docs = true,
@@ -561,7 +692,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
             || fetch_assets
             || fetch_docs
             || !asset_ids.is_empty()
-            || agent_skill.is_some()
+            || skill.is_some()
             || validate
             || run_report
             || refresh_preview
@@ -612,7 +743,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
             || fetch_assets
             || fetch_docs
             || !asset_ids.is_empty()
-            || agent_skill.is_some()
+            || skill.is_some()
             || project_asset_manifest.is_some()
             || validate
             || run_report
@@ -643,6 +774,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
                 match file.difference {
                     Difference::Missing => "Missing",
                     Difference::Changed => "Changed",
+                    Difference::Removed => "Removed",
                 },
                 file.relative.display()
             );
@@ -680,7 +812,7 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         && !fetch_assets
         && !fetch_docs
         && asset_ids.is_empty()
-        && agent_skill.is_none()
+        && skill.is_none()
         && project_asset_manifest.is_none()
         && !validate
         && !run_report
@@ -697,11 +829,11 @@ fn run_manage(arguments: &[String]) -> Result<(), String> {
         set_up_vscode_extension();
     }
 
-    if let Some(skill) = agent_skill {
-        if install_agent_skill(&project, skill).map_err(|error| error.to_string())? {
-            println!("Installed the MayaFlux Weave agent skill.");
+    if let Some(host) = skill {
+        if install_project_skill(&project, host).map_err(|error| error.to_string())? {
+            println!("Added the MayaFlux skill to the project.");
         } else {
-            println!("The MayaFlux Weave agent skill is already installed.");
+            println!("The MayaFlux skill is already in the project.");
         }
     }
 
@@ -847,9 +979,17 @@ fn print_usage() {
     println!("{}", usage_text());
 }
 
-fn usage_text() -> &'static str {
-    "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave new --from <folder> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --no-vscode             Skip VS Code setup (project files and extensions)\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --from <folder>         Make a project from an example folder, or one for each example in it\n  --name <name>           Name the project when the folder is one example (default: its folder name)\n  --no-assets             Keep the folder's assets.json but do not fetch what it lists\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-agent-skill <agent> Install the project skill for codex, claude, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --fetch-project-assets <file> Use a project asset manifest\n  --list-assets           List assets without fetching them\n  --tag <tag>             Show only assets with this tag in --list-assets\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --vscode-setup          Add VS Code settings and install its C/C++ and CMake extensions\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests"
+fn usage_text() -> String {
+    let log = paths::install_log(&paths::process_env).map_or_else(
+        |_| String::new(),
+        |path| format!("Install failed? The log is at {}\n", path.display()),
+    );
+    format!(
+        "{log}Weave assist    See what went wrong, and add the Weave and MayaFlux skill\n\n{USAGE}"
+    )
 }
+
+const USAGE: &str = "Weave: MayaFlux project tool\n\nUsage:\n  Weave                 Open the Projects screen\n  Weave new <name> [destination] [options]\n  Weave new --from <folder> [destination] [options]\n  Weave manage <project-dir> [module-name,...] [options]\n  Weave community <module-name> [destination-dir] [options]\n  Weave install <stable|development> [--replace-conflict] [--no-cli]\n  Weave install-cli         Make the CLI available without installing MayaFlux\n  Weave assist [report]     Show what happened with the install\n  Weave assist skill <claude|codex|copilot> [--project <folder>]\n  Weave assist skill --to <folder> | --update\n  Weave --help\n  Weave --license         Show the embedded license\n  Weave --package-info    Show build and package metadata\n\nOptions for 'new':\n  --with-lila             Enable Live Coding\n  --with-skill <name>     Add the skill to the project for claude, codex, or copilot\n  --no-vscode             Skip VS Code setup (project files and extensions)\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --from <folder>         Make a project from an example folder, or one for each example in it\n  --name <name>           Name the project when the folder is one example (default: its folder name)\n  --no-assets             Keep the folder's assets.json but do not fetch what it lists\n\nOptions for 'manage':\n  --with-lila             Add Lila live-coding integration\n  --with-skill <name>     Add the skill to the project for claude, codex, or copilot\n  --copy-shader-sources   Copy installed MayaFlux shader sources\n  --replace-shader-conflicts Replace same-path project shader files\n  --fetch-docs            Copy installed guides and fetch the website Markdown\n  --fetch-assets          Fetch all assets from installed MayaFlux\n  --asset <id>            Fetch a selected asset (repeatable)\n  --fetch-project-assets <file> Use a project asset manifest\n  --list-assets           List assets without fetching them\n  --tag <tag>             Show only assets with this tag in --list-assets\n  --refresh               List missing or changed template files\n  --refresh-apply         Refresh all listed files\n  --refresh-skip <path>   Keep this file when refreshing (repeatable)\n  --vscode-setup          Add VS Code settings and install its C/C++ and CMake extensions\n  --validate              Run the project's validation script\n  --run-report            Run a built project and collect diagnostics\n  --configuration <name>  Select a build configuration for --run-report\n  --executable <path>     Select a custom project executable for --run-report\n  --mayaflux-root <path>  Select MayaFlux for --run-report\n\nOptions for 'community':\n  --description <text>    Module description\n  --min-version <version> Minimum MayaFlux version (default 0.5.0)\n  --with-lila             Mark the module as requiring Lila\n  --with-gtest            Use GoogleTest for module tests";
 
 #[cfg(test)]
 mod tests {

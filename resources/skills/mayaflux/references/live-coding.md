@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Live coding with Lila
 
 Read this when the person wants to change a running MayaFlux program, connect an editor to it, or diagnose a live evaluation. Lila is the C++ JIT that ships with MayaFlux. It compiles C++23 into the running process, so evaluated code shares the program's memory, objects and threads.

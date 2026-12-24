@@ -24,6 +24,8 @@ function New-PackagedProcess([string[]]$Arguments) {
     $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
     # Project creation must not reach the VS Code of whoever runs this check.
     $start.Environment['WEAVE_VSCODE_CLI'] = 'no-vscode-in-package-checks'
+    $start.Environment['WEAVE_SKILL_OFFLINE'] = '1'
+    $start.Environment['XDG_STATE_HOME'] = Join-Path $work 'state'
     $start.Environment['USERPROFILE'] = Join-Path $work 'profile'
     $start.Environment['HOME'] = Join-Path $work 'profile'
     $start.Environment['LOCALAPPDATA'] = Join-Path $work 'profile/Local'
@@ -64,31 +66,32 @@ try {
     New-Item -ItemType Directory -Path $projects | Out-Null
     Invoke-PackagedCli @('new','PackageSmoke',$projects) | Write-Host
     $project = Join-Path $projects 'PackageSmoke'
-    Invoke-PackagedCli @('manage',$project,'--with-agent-skill','claude') | Write-Host
-    $skill = Join-Path $project '.claude/skills/mayaflux-weave'
-    foreach ($resource in @('SKILL.md',
-        'references/host-setup.md',
-        'references/project-workflows.md',
-        'scripts/fetch-guide.sh',
-        'scripts/fetch-guide.ps1',
-        'guide-snapshot/SKILL.md',
-        'guide-snapshot/SNAPSHOT.md',
-        'guide-snapshot/references/api-essentials.md',
-        'guide-snapshot/references/community.md',
-        'guide-snapshot/references/community-export.md',
-        'guide-snapshot/references/compute-and-analysis.md',
-        'guide-snapshot/references/creative-projects.md',
-        'guide-snapshot/references/diagnostics-and-issues.md',
-        'guide-snapshot/references/graphics.md',
-        'guide-snapshot/references/input-interface-network.md',
-        'guide-snapshot/references/live-coding.md',
-        'guide-snapshot/references/mayaflux-guide.md',
-        'guide-snapshot/references/project-context.md',
-        'guide-snapshot/references/verifying-a-piece.md',
-        'guide-snapshot/scripts/measure_audio.py')) {
-        $path = Join-Path $skill $resource
+    Invoke-PackagedCli @('manage',$project,'--with-skill','claude') | Write-Host
+    $skills = Join-Path $project '.claude/skills'
+    foreach ($resource in @('mayaflux-weave/SKILL.md',
+        'mayaflux-weave/references/host-setup.md',
+        'mayaflux-weave/references/project-workflows.md',
+        'mayaflux-weave/.weave-skill.json',
+        'mayaflux/.weave-skill.json',
+        'mayaflux/SKILL.md',
+        'mayaflux/LICENSE-CODE',
+        'mayaflux/LICENSE-TEXT',
+        'mayaflux/scripts/measure_audio.py',
+        'mayaflux/references/api-essentials.md',
+        'mayaflux/references/community.md',
+        'mayaflux/references/community-export.md',
+        'mayaflux/references/compute-and-analysis.md',
+        'mayaflux/references/creative-projects.md',
+        'mayaflux/references/diagnostics-and-issues.md',
+        'mayaflux/references/graphics.md',
+        'mayaflux/references/input-interface-network.md',
+        'mayaflux/references/live-coding.md',
+        'mayaflux/references/mayaflux-guide.md',
+        'mayaflux/references/project-context.md',
+        'mayaflux/references/verifying-a-piece.md')) {
+        $path = Join-Path $skills $resource
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or !(Get-Item -LiteralPath $path).Length) {
-            throw "Bundled agent skill is incomplete: $resource"
+            throw "Bundled skill is incomplete: $resource"
         }
     }
     Invoke-PackagedCli @('manage',$project,'--with-lila') | Write-Host
@@ -211,7 +214,7 @@ if ($script:validationIssues -ne 0 -or $script:validationWarnings -ne 1) {
     Invoke-PackagedCli @('new','PackageSmoke',$projects) $false | Out-Null
     Invoke-PackagedCli @('new','../escape',$projects) $false | Out-Null
     Invoke-PackagedCli @('manage',$project,'../unsafe') $false | Out-Null
-    Invoke-PackagedCli @('install','nightly') $false | Out-Null
+    Invoke-PackagedCli @('install','nightly','--no-cli') $false | Out-Null
     if ((Test-Path -LiteralPath (Join-Path $work 'escape')) -or (Get-FileHash -LiteralPath (Join-Path $project 'CMakeLists.txt')).Hash -ne $before) { throw 'Invalid operations modified the package fixture.' }
 
     if (!$SkipGui) {

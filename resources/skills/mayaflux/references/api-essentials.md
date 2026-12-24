@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # MayaFlux essentials: the program, time, sound and files
 
 Facts here were read from MayaFlux 0.6.0 (headers, implementation and tests) and from example programs that build on a stock Weave project. Confirm names against the project's installed headers before relying on them ([project context](project-context.md)); the development line can differ where marked. Snippets are the inside of `compose()` with `#include "MayaFlux/MayaFlux.hpp"`, whose convenience header opens the `MayaFlux`, `Nodes`, `Buffers`, `Kriya`, `Kakshya` and node sub-namespaces.

@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Reusable community modules and contributions
 
 Use this when turning part of a project into something another project can consume, or helping the person prepare a contribution. Read [project context](project-context.md) to establish the SDK version and the project's CMake presets for common build commands.

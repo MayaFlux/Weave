@@ -311,6 +311,7 @@ fn register_refresh(window: &MainWindow, controller: &GuiController) {
                                 status: match file.difference {
                                     Difference::Missing => "missing",
                                     Difference::Changed => "will replace",
+                                    Difference::Removed => "will remove",
                                 }
                                 .into(),
                                 selected: true,

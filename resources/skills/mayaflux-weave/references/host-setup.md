@@ -1,5 +1,54 @@
 # Host setup and shell diagnostics
 
+## A failed install
+
+Run `Weave assist` first. It names the step the install stopped at. The log holds every command and its output:
+
+| OS | Install log |
+| --- | --- |
+| macOS | `~/Library/Logs/Weave/install.log` |
+| Linux | `$XDG_STATE_HOME/weave/install.log`, else `~/.local/state/weave/install.log` |
+| Windows | `%LOCALAPPDATA%\weave_install.log` |
+
+In the log, a new attempt starts with `=== Weave`, each step with `Stage:`, and command output is indented under it. Read from the last `===`. Then check that step by hand, correct the cause and run the install again. Weave stops at the first failing step.
+
+### macOS
+
+| Stage | What Weave runs | Check by hand |
+| --- | --- | --- |
+| System check | Apple Command Line Tools, then Homebrew at `/opt/*/bin/brew`. Without Homebrew it downloads `Homebrew.pkg`, verifies it and opens Apple's Installer | `xcode-select -p`, `pkgutil --check-signature`, `ls /opt/*/bin/brew` |
+| Install MayaFlux | `brew install mayaflux/mayaflux/mayaflux` or `mayaflux-dev` (`reinstall` for a stale development build). If Homebrew refuses the untrusted `stb` formula, `brew trust --formula mayaflux/mayaflux/stb` and again. The other edition is uninstalled only with `--replace-conflict` | `brew list --versions mayaflux mayaflux-dev`, `brew doctor`, the formula output in the log |
+| Environment | A managed block in `.zshenv` that sources `$(brew --prefix <formula>)/env.sh` | See macOS below |
+
+### Linux
+
+Weave picks the distribution by the first of `pacman`, `dnf`, `apt-get`.
+
+| Distribution | What Weave runs | Check by hand |
+| --- | --- | --- |
+| Arch | `git clone https://aur.archlinux.org/<package>.git`, `makepkg -si --noconfirm`; `mayaflux-bin` or `mayaflux-dev-bin` | `pacman -Q <package>`, run `makepkg` in a fresh clone |
+| Fedora | `sudo dnf copr enable -y` for `ranjithshegde/spirv-cross`, `ranjithshegde/asio-standalone` and `ranjithshegde/mayaflux` or `mayaflux-dev`, then `sudo dnf install -y mayaflux` or `mayaflux-dev` | `rpm -q <package>`, `dnf copr list` |
+| Ubuntu | `sudo add-apt-repository -y ppa:mayaflux/mayaflux` or `ppa:mayaflux/mayaflux-dev`, `sudo apt-get update`, `sudo apt-get install -y mayaflux` or `mayaflux-edge` | `dpkg-query -W <package>`, `apt-cache policy <package>` |
+
+The System check stage needs `git`, `makepkg` and `sudo` on Arch, `rpm` and `sudo` on Fedora, `dpkg-query`, `add-apt-repository` and `sudo` on Ubuntu.
+
+### Windows
+
+| Stage | What Weave runs | Check by hand |
+| --- | --- | --- |
+| System check | Needs build 19045 or later. Installs 7-Zip and the Microsoft Build Tools through `winget` | `winget --version`, `winget source list` |
+| Install MayaFlux | Downloads `MayaFlux-<version>-windows-x64.7z`, extracts it and replaces `C:\MayaFlux` | `C:\MayaFlux\bin\MayaFluxLib.dll` and `C:\MayaFlux\lib\cmake\MayaFlux\` exist |
+| Dependencies | `winget` installs for the tools in the table below | `winget list --id <id>` |
+| Environment | Machine environment variables | See Windows below |
+
+Windows first reads the release from `https://api.github.com/repos/MayaFlux/MayaFlux/releases`, so a network or rate limit failure shows there. macOS and Linux install through their package managers.
+
+The last step on every OS, Templates / CLI, checks Weave's own files.
+
+### A failure not listed here
+
+Weave is open source. Read the code for the stage that failed at https://github.com/MayaFlux/Weave: `src/operations/install/` for what is shared and `src/platform/<os>/` for each system. A fault in Weave itself belongs in its [issues](https://github.com/MayaFlux/Weave/issues), with `Weave assist report`.
+
 ## Install or repair
 
 `Weave install stable` and `Weave install development` select the MayaFlux stream. Retry the same stream after fixing the stage named in the install output. A verified development payload can be reused if it is current and less than 24 hours old. Host dependency and environment checks still run. Use `--replace-conflict` only for an authorized stream replacement. `--no-cli` skips CLI setup. `Weave install-cli` changes CLI access independently of MayaFlux installation. Use the user's normal account and let Weave request native authorization where needed.
@@ -10,7 +59,7 @@ Weave itself has a separate release and version. Use `Weave --package-info` for 
 
 - Weave uses Apple Command Line Tools and Apple Silicon Homebrew. Check `xcode-select -p`, `command -v brew`, and `brew list --versions mayaflux mayaflux-dev`. If PATH misses Homebrew, check the installed Apple Silicon executable, commonly `/opt/homebrew/bin/brew`. The stable formula is `mayaflux`, and the development formula is `mayaflux-dev`. Use `brew --prefix <formula>` for the selected installation.
 - Weave resolves `ZDOTDIR` through a zsh login shell. If it resolves to an existing directory, the managed block goes in its `.zshenv`. Otherwise Weave uses `~/.zshenv`. The block sources the selected formula's `env.sh`. Inspect that block and file if the formula is installed and the environment stage failed. Weave refuses to rewrite a symlinked startup file.
-- Compare the environment in the terminal or editor doing the build with a fresh login shell. Check the actual process that runs CMake. A GUI-launched editor or agent can have a different environment from Terminal.
+- Compare the environment in the terminal or editor doing the build with a fresh login shell. Check the actual process that runs CMake. An editor or tool opened from the desktop can have a different environment from Terminal.
 
 ```sh
 command -v Weave

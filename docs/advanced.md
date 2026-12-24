@@ -125,7 +125,7 @@ Pass `--no-vscode`, or untick **VS Code setup**. Left on, it installs the C/C++ 
 
 ### Everything else
 
-Live coding, shader sources, assets, documentation and the AI agent skill are off until you ask for them.
+Live coding, shader sources, assets, documentation and the skill are off until you ask for them. `Weave assist` shows where an install stands, and `Weave assist skill <claude|codex|copilot>` adds the skill for every project.
 
 ## Changing MayaFlux itself
 

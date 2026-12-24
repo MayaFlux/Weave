@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Verifying a piece without ears or eyes
 
 An agent cannot hear the speakers or see the window. A build proves the code compiles; it proves nothing about the sound or picture. Use these to turn the piece's output into numbers and files you can check, and say which checks you ran. When the work is meant to be heard or seen, ask the person to listen or look too, and keep levels low on the first run.

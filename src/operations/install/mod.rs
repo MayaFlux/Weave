@@ -1,7 +1,9 @@
 #[cfg(not(target_os = "windows"))]
 use std::io::Read;
 pub mod acquisition;
+pub mod attempt;
 pub mod dependencies;
+pub mod log;
 pub mod progress;
 pub mod release;
 pub mod workflow;
@@ -31,10 +33,12 @@ pub fn install_mayaflux(
     channel: &str,
     replace_conflict: bool,
     password: Option<&str>,
+    record: &log::InstallLog,
     log: impl Fn(&str) + Sync,
 ) -> Result<String, InstallError> {
     let advisories = std::sync::Mutex::new(Vec::new());
     let result = install_with_events(channel, replace_conflict, password, |event| {
+        record.event(&event);
         if let progress::Event::Advisory(notice) = &event {
             advisories.lock().unwrap().push(notice.clone());
         }
@@ -66,10 +70,27 @@ pub(crate) fn verify_weave_resources(log: &(impl Fn(&str) + Sync)) -> Result<(),
         crate::resources::RESOURCES.len()
     ));
     log(&format!(
-        "The same executable provides the GUI and standalone CLI: {}. CLI PATH setup follows installation when selected.",
+        "The same executable provides the GUI and standalone CLI: {}. CLI setup runs before installation when selected.",
         executable.display()
     ));
     Ok(())
+}
+
+/// Opens the install log for one attempt, or a silent one with a warning.
+pub fn open_log(
+    channel: &str,
+    warn: impl Fn(&str),
+) -> (log::InstallLog, std::path::PathBuf, std::path::PathBuf) {
+    let weave = crate::operations::cli_access::stable_executable();
+    let opened = crate::paths::install_log(&crate::paths::process_env)
+        .and_then(|path| log::InstallLog::open(&path, channel, &weave).map(|log| (log, path)));
+    match opened {
+        Ok((log, path)) => (log, path, weave),
+        Err(error) => {
+            warn(&format!("Install log unavailable: {error}"));
+            (log::InstallLog::none(), std::path::PathBuf::new(), weave)
+        }
+    }
 }
 
 #[derive(Debug)]

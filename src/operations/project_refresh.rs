@@ -1,5 +1,5 @@
 //! Compare a project with Weave's current templates and replace selected files.
-mod agent_skills;
+mod skills;
 
 use std::{
     fs, io,
@@ -12,6 +12,7 @@ use super::project::{ProjectOptions, project_template_files};
 pub enum Difference {
     Missing,
     Changed,
+    Removed,
 }
 
 #[derive(Clone, Debug)]
@@ -28,6 +29,7 @@ pub struct RefreshPreview {
     pub project: PathBuf,
     pub files: Vec<RefreshFile>,
     pub notices: Vec<String>,
+    pub(crate) skills: Vec<skills::SkillRecord>,
 }
 
 #[derive(Debug)]
@@ -87,7 +89,7 @@ pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
     let options = ProjectOptions {
         fetch_assets: false,
         fetch_docs: false,
-        agent_skill: None,
+        skill: None,
         with_lila,
         with_vscode: true,
         copy_shader_sources: false,
@@ -124,11 +126,12 @@ pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
         });
     }
     let mut notices = Vec::new();
-    agent_skills::append_updates(&project, &mut files, &mut notices);
+    let skills = skills::append_updates(&project, &mut files, &mut notices);
     Ok(RefreshPreview {
         project,
         files,
         notices,
+        skills,
     })
 }
 
@@ -189,6 +192,9 @@ pub fn apply(preview: &RefreshPreview, selected: &[PathBuf]) -> Result<RefreshRe
                 fs::rename(&target, &saved)?;
                 moved_original = true;
             }
+            if file.difference == Difference::Removed {
+                return Ok(());
+            }
             crate::filesystem::atomic_write(&target, &file.replacement)?;
             #[cfg(unix)]
             if file.executable {
@@ -236,6 +242,9 @@ pub fn apply(preview: &RefreshPreview, selected: &[PathBuf]) -> Result<RefreshRe
         }
         completed.push(file);
     }
+    skills::record(&preview.project, &preview.skills, &completed).map_err(|error| {
+        format!("The files were refreshed, but the skill could not be recorded: {error}")
+    })?;
     Ok(RefreshResult {
         replaced: completed.len(),
         backup: changes
@@ -262,7 +271,7 @@ fn verify_current(preview: &RefreshPreview, changes: &[&RefreshFile]) -> Result<
             ));
         }
     }
-    agent_skills::verify_entry_dependencies(&preview.project, changes)
+    skills::verify_entry_dependencies(preview, changes)
 }
 
 #[cfg(test)]
@@ -389,22 +398,21 @@ mod tests {
 
     #[test]
     fn refresh_preserves_a_custom_entry_and_can_restore_a_missing_stock_entry() {
-        use crate::operations::project_options::AgentSkill;
+        use crate::operations::skill::SkillHost;
 
         let temporary = crate::filesystem::Temporary::create().unwrap();
         let project = create_project(
             "SkillDemo",
             &temporary.0,
             ProjectOptions {
-                agent_skill: Some(AgentSkill::Claude),
+                skill: Some(SkillHost::Claude),
                 ..ProjectOptions::default()
             },
         )
         .unwrap()
         .path;
         let entry = project.join(".claude/skills/mayaflux-weave/SKILL.md");
-        let reference = project
-            .join(".claude/skills/mayaflux-weave/guide-snapshot/references/project-context.md");
+        let reference = project.join(".claude/skills/mayaflux-weave/references/host-setup.md");
         fs::write(&entry, "My own skill entry").unwrap();
         fs::remove_file(&reference).unwrap();
         let custom = preview(&project).unwrap();
@@ -435,14 +443,14 @@ mod tests {
 
     #[test]
     fn skill_refresh_rejects_a_concurrent_apply_and_a_stale_preview() {
-        use crate::operations::project_options::AgentSkill;
+        use crate::operations::skill::SkillHost;
 
         let temporary = crate::filesystem::Temporary::create().unwrap();
         let project = create_project(
             "SkillDemo",
             &temporary.0,
             ProjectOptions {
-                agent_skill: Some(AgentSkill::Codex),
+                skill: Some(SkillHost::Codex),
                 ..ProjectOptions::default()
             },
         )
@@ -473,30 +481,28 @@ mod tests {
 
     #[test]
     fn skill_entry_update_requires_its_missing_references_to_be_selected() {
-        use crate::operations::project_options::AgentSkill;
+        use crate::operations::skill::SkillHost;
 
         let temporary = crate::filesystem::Temporary::create().unwrap();
         let project = create_project(
             "SkillDemo",
             &temporary.0,
             ProjectOptions {
-                agent_skill: Some(AgentSkill::Codex),
+                skill: Some(SkillHost::Codex),
                 ..ProjectOptions::default()
             },
         )
         .unwrap()
         .path;
         let entry = PathBuf::from(".agents/skills/mayaflux-weave/SKILL.md");
-        let reference = PathBuf::from(
-            ".agents/skills/mayaflux-weave/guide-snapshot/references/creative-projects.md",
-        );
+        let reference = PathBuf::from(".agents/skills/mayaflux/SKILL.md");
         let older = include_bytes!("../../tests/fixtures/skills/v0.6.2-dev/SKILL.md");
         fs::write(project.join(&entry), older).unwrap();
         fs::remove_file(project.join(&reference)).unwrap();
 
         let before = preview(&project).unwrap();
         let error = apply(&before, std::slice::from_ref(&entry)).unwrap_err();
-        assert!(error.contains("creative-projects.md"), "{error}");
+        assert!(error.contains("mayaflux/SKILL.md"), "{error}");
         assert_eq!(fs::read(project.join(&entry)).unwrap(), older);
         assert!(!project.join(&reference).exists());
         assert_eq!(

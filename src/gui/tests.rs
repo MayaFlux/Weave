@@ -62,6 +62,7 @@ fn selecting_a_new_project_discards_its_previous_refresh_preview() {
     let mut state = GuiState::default();
     state.select_project(PathBuf::from("first"));
     state.store_refresh_preview(crate::operations::project_refresh::RefreshPreview {
+        skills: Vec::new(),
         project: PathBuf::from("first"),
         files: Vec::new(),
         notices: Vec::new(),
@@ -374,4 +375,67 @@ fn a_missing_vscode_opens_a_popup_and_other_results_do_not() {
     }
     super::vscode::offer_download(&window, &ExtensionSetup::CodeNotFound);
     assert!(window.get_vscode_missing_open());
+}
+
+/// Headless, with the clipboard kept where a test can read it.
+struct ClipboardPlatform(Rc<std::cell::RefCell<String>>);
+
+impl Platform for ClipboardPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+    }
+
+    fn set_clipboard_text(&self, text: &str, clipboard: slint::platform::Clipboard) {
+        if matches!(clipboard, slint::platform::Clipboard::DefaultClipboard) {
+            *self.0.borrow_mut() = text.to_owned();
+        }
+    }
+}
+
+#[test]
+fn a_failed_install_offers_a_report_that_can_be_copied() {
+    use super::install::show_install_outcome;
+    use crate::operations::install::progress::{Platform as Stages, Progress};
+
+    let copied = Rc::new(std::cell::RefCell::new(String::new()));
+    set_platform(Box::new(ClipboardPlatform(Rc::clone(&copied)))).unwrap();
+    let window = MainWindow::new().unwrap();
+    let report =
+        "Last install: stable, failed at Install MayaFlux: brew broke\nInstall log: /x/install.log";
+
+    let mut progress = Progress::new(Stages::current());
+    show_install_outcome(&window, &mut progress, Err("brew broke".into()), || {
+        report.to_owned()
+    });
+    assert!(window.get_install_failed());
+    assert_eq!(window.get_install_report(), report);
+    window.invoke_copy_report();
+    assert_eq!(*copied.borrow(), report);
+
+    show_install_outcome(&window, &mut progress, Ok("done".into()), || {
+        panic!("a successful install needs no report")
+    });
+    assert!(!window.get_install_failed());
+    assert!(window.get_install_report().is_empty());
+}
+
+#[test]
+fn the_cli_is_set_up_before_the_install_slot_is_taken() {
+    use super::controller::GuiController;
+    use super::install::begin_after_cli_setup;
+    use std::cell::Cell;
+
+    set_platform(Box::new(HeadlessPlatform)).unwrap();
+    let window = MainWindow::new().unwrap();
+    let controller = GuiController::new(&window);
+    let called = Cell::new(0);
+    let first = begin_after_cli_setup(&controller, &window, |window| {
+        assert!(!window.get_busy());
+        called.set(called.get() + 1);
+    });
+    assert!(first.is_some());
+    assert_eq!(called.get(), 1);
+    let second = begin_after_cli_setup(&controller, &window, |_| called.set(called.get() + 1));
+    assert!(second.is_none());
+    assert_eq!(called.get(), 1, "a running operation is left alone");
 }

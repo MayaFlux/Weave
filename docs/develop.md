@@ -94,3 +94,15 @@ These tests use controlled artifacts and fake Git/GitHub commands. The publishin
 ## VS Code in tests
 
 Project creation installs VS Code extensions. Set `WEAVE_VSCODE_CLI` to a stand-in, or to a path that does not exist, in any test or package check that creates a project, so it never reaches your own VS Code.
+
+## The bundled skills
+
+`resources/skills/mayaflux-weave/` is written here. `resources/skills/mayaflux/` is a copy of the guide; refresh it from a checkout after the guide changes, and before a release:
+
+```sh
+python3 scripts/sync-guide.py /path/to/autonomous-guide
+```
+
+A test fails until `GUIDE_SKILL` in `src/resources.rs` lists the same files. Refresh compares project copies by the digests in each folder's `.weave-skill.json`; `PREVIOUS_STOCK` covers only the builds before that marker.
+
+Any test or package check that runs a project or install command must set `WEAVE_SKILL_OFFLINE=1` and its own `XDG_STATE_HOME`, so it never reaches your skills folders or the network.

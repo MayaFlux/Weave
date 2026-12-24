@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Creative projects with MayaFlux
 
 Read the [MayaFlux guide](mayaflux-guide.md), especially the first four sections, its subsystem map and execution constraints. Identify the [configured SDK](project-context.md) before introducing framework calls.

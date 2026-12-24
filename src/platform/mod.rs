@@ -56,6 +56,25 @@ pub fn check_linux_conflict(
     linux::check_linux_conflict(channel)
 }
 
+/// Opens a text file in the system's editor or viewer.
+pub(crate) fn open_text_file(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("/usr/bin/open");
+        command.arg("-t");
+        command
+    };
+    #[cfg(target_os = "linux")]
+    let mut command = std::process::Command::new("xdg-open");
+    #[cfg(target_os = "windows")]
+    let mut command = std::process::Command::new("notepad.exe");
+    command
+        .arg(path)
+        .spawn()
+        .map(drop)
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))
+}
+
 pub(crate) fn mayaflux_prefixes() -> Vec<PathBuf> {
     if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
         return vec![PathBuf::from(root)];

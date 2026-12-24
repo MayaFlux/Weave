@@ -16,6 +16,8 @@ impl Fixture {
             .args(["new", "DriverAdvisory"])
             .arg(&root)
             .arg("--no-vscode")
+            .env("WEAVE_SKILL_OFFLINE", "1")
+            .env("XDG_STATE_HOME", root.join("state"))
             .current_dir(&root)
             .output()
             .unwrap();

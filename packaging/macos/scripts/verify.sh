@@ -53,6 +53,8 @@ fi
 # embedded in the executable and the bundle also carries the resource snapshot.
 # Project creation must not reach the VS Code of whoever runs this check.
 export WEAVE_VSCODE_CLI="$TEMP_DIR/no-vscode"
+# Nor your skill folders or the network.
+export XDG_STATE_HOME="$TEMP_DIR/state" WEAVE_SKILL_OFFLINE=1
 cd "$TEMP_DIR"
 "$CLI" --help > "$TEMP_DIR/help.txt"
 grep -q 'Weave community' "$TEMP_DIR/help.txt"
@@ -64,28 +66,29 @@ grep -q 'Weave manage' "$TEMP_DIR/help.txt"
 mkdir -p "$TEMP_DIR/projects"
 "$CLI" new PackageSmoke "$TEMP_DIR/projects"
 [[ -s "$TEMP_DIR/projects/PackageSmoke/CMakeLists.txt" ]]
-"$CLI" manage "$TEMP_DIR/projects/PackageSmoke" --with-agent-skill codex
-skill="$TEMP_DIR/projects/PackageSmoke/.agents/skills/mayaflux-weave"
-[[ -s "$skill/SKILL.md" \
-        && -s "$skill/references/host-setup.md" \
-        && -s "$skill/references/project-workflows.md" \
-        && -s "$skill/scripts/fetch-guide.sh" \
-        && -s "$skill/scripts/fetch-guide.ps1" \
-        && -s "$skill/guide-snapshot/SKILL.md" \
-        && -s "$skill/guide-snapshot/SNAPSHOT.md" \
-        && -s "$skill/guide-snapshot/references/api-essentials.md" \
-        && -s "$skill/guide-snapshot/references/community.md" \
-        && -s "$skill/guide-snapshot/references/community-export.md" \
-        && -s "$skill/guide-snapshot/references/compute-and-analysis.md" \
-        && -s "$skill/guide-snapshot/references/creative-projects.md" \
-        && -s "$skill/guide-snapshot/references/diagnostics-and-issues.md" \
-        && -s "$skill/guide-snapshot/references/graphics.md" \
-        && -s "$skill/guide-snapshot/references/input-interface-network.md" \
-        && -s "$skill/guide-snapshot/references/live-coding.md" \
-        && -s "$skill/guide-snapshot/references/mayaflux-guide.md" \
-        && -s "$skill/guide-snapshot/references/project-context.md" \
-        && -s "$skill/guide-snapshot/references/verifying-a-piece.md" \
-        && -s "$skill/guide-snapshot/scripts/measure_audio.py" ]]
+"$CLI" manage "$TEMP_DIR/projects/PackageSmoke" --with-skill codex
+skills="$TEMP_DIR/projects/PackageSmoke/.agents/skills"
+[[ -s "$skills/mayaflux-weave/SKILL.md" \
+        && -s "$skills/mayaflux-weave/references/host-setup.md" \
+        && -s "$skills/mayaflux-weave/references/project-workflows.md" \
+        && -s "$skills/mayaflux-weave/.weave-skill.json" \
+        && -s "$skills/mayaflux/.weave-skill.json" \
+        && -s "$skills/mayaflux/SKILL.md" \
+        && -s "$skills/mayaflux/LICENSE-CODE" \
+        && -s "$skills/mayaflux/LICENSE-TEXT" \
+        && -s "$skills/mayaflux/scripts/measure_audio.py" \
+        && -s "$skills/mayaflux/references/api-essentials.md" \
+        && -s "$skills/mayaflux/references/community.md" \
+        && -s "$skills/mayaflux/references/community-export.md" \
+        && -s "$skills/mayaflux/references/compute-and-analysis.md" \
+        && -s "$skills/mayaflux/references/creative-projects.md" \
+        && -s "$skills/mayaflux/references/diagnostics-and-issues.md" \
+        && -s "$skills/mayaflux/references/graphics.md" \
+        && -s "$skills/mayaflux/references/input-interface-network.md" \
+        && -s "$skills/mayaflux/references/live-coding.md" \
+        && -s "$skills/mayaflux/references/mayaflux-guide.md" \
+        && -s "$skills/mayaflux/references/project-context.md" \
+        && -s "$skills/mayaflux/references/verifying-a-piece.md" ]]
 
 # Exercise successful module addition through the packaged CLI with a controlled
 # registry and repository checkout. No live registry or repository is contacted.

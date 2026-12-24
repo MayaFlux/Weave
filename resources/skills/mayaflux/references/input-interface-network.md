@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Keys, devices, interfaces and the network
 
 Read [essentials](api-essentials.md) first. The installed guides `Forma.md`, `Forma-Bridge.md`, `Forma-Plot.md` and `Settings.md` go deeper. Facts here were read from MayaFlux 0.6.0.

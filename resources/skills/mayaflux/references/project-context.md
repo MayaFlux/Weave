@@ -1,8 +1,6 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Project context and sources
 
-Read this for MayaFlux API, architecture, compatibility, or build questions. When the configured package cannot be found, use Weave's own skill (`mayaflux-weave`, installed with `Weave new` or `Weave manage` and `--with-agent-skill`) for installation and shell environment.
+Read this for MayaFlux API, architecture, compatibility, or build questions. When the configured package cannot be found, use Weave's own skill (`mayaflux-weave`, added with `Weave assist skill <claude|codex|copilot>`) for installation and shell environment.
 
 ## Identify the selected SDK
 

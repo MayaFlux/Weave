@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Community modules and projects
 
 Use this before writing a component that someone may already have made, when the person asks what exists, or when a project needs a module. For turning the person's own work into a module, see [community exports](community-export.md).

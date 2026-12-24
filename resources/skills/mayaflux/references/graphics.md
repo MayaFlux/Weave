@@ -1,5 +1,3 @@
-> **SNAPSHOT, MAY LAG BEHIND.** This is a copy of the MayaFlux autonomous guide bundled with Weave for use without a network. If a `mayaflux` skill is installed in this project, use that instead. The current guide is https://github.com/MayaFlux/autonomous-guide; the Weave skill's `SKILL.md` says how to fetch it.
-
 # Windows, geometry, images and shaders
 
 Read [essentials](api-essentials.md) first for creation, lifetime and threads. The installed guides `Matrix-Mesh-Radiance.md`, `Viewport.md`, `GPU-CPU-IO-Map.md` and `Portal-Text.md` go deeper. Facts here were read from MayaFlux 0.6.0.

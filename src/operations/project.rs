@@ -2,7 +2,7 @@
 
 use super::assets::{Asset, fetch_project_assets, fetch_selected_project_assets};
 use super::project_docs::{DocsReport, fetch_project_docs};
-use super::project_options::AgentSkill;
+use super::skill::SkillHost;
 use crate::git::initialize_repository;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -23,7 +23,7 @@ pub struct ProjectOptions {
     pub copy_shader_sources: bool,
     pub fetch_assets: bool,
     pub fetch_docs: bool,
-    pub agent_skill: Option<AgentSkill>,
+    pub skill: Option<SkillHost>,
 }
 
 /// Location of a created project and any nonfatal Git setup warning.
@@ -43,7 +43,7 @@ impl Default for ProjectOptions {
             copy_shader_sources: false,
             fetch_assets: false,
             fetch_docs: false,
-            agent_skill: None,
+            skill: None,
         }
     }
 }
@@ -412,10 +412,9 @@ pub(crate) fn project_template_files(
         .map(|(path, contents, executable)| (PathBuf::from(path), contents, executable))
         .chain(
             options
-                .agent_skill
+                .skill
                 .into_iter()
-                .flat_map(AgentSkill::files)
-                .map(|(path, contents)| (path, contents.to_owned(), false)),
+                .flat_map(crate::operations::skill::project_files),
         )
         .collect()
 }
@@ -636,7 +635,7 @@ mod tests {
                 copy_shader_sources: false,
                 fetch_assets: false,
                 fetch_docs: false,
-                agent_skill: None,
+                skill: None,
             },
         )
         .unwrap()
