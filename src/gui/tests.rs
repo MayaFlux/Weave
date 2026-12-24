@@ -311,6 +311,54 @@ fn managed_project_stays_resolved_until_the_user_selects_another_folder() {
 }
 
 #[test]
+fn installing_without_apple_tools_asks_before_anything_starts() {
+    set_platform(Box::new(HeadlessPlatform)).unwrap();
+    let window = MainWindow::new().unwrap();
+    let controller = super::controller::GuiController::new(&window);
+    super::install::register(&window, &controller);
+
+    assert!(!super::install::ask_before_apple_tools(
+        &window, "stable", false, false
+    ));
+    assert!(!window.get_tools_confirmation_open());
+
+    assert!(super::install::ask_before_apple_tools(
+        &window,
+        "development",
+        true,
+        true
+    ));
+    assert!(window.get_tools_confirmation_open());
+    assert_eq!(window.get_pending_install_channel(), "development");
+    assert!(window.get_install_replace_confirmed());
+    assert!(!window.get_busy());
+    assert!(!window.get_install_progress_open());
+
+    window.invoke_cancel_apple_tools();
+    assert!(!window.get_tools_confirmation_open());
+    assert!(!window.get_install_replace_confirmed());
+    assert!(!window.get_busy());
+    assert!(window.get_result_open());
+}
+
+#[test]
+fn waiting_for_apple_installer_is_shown_only_while_it_lasts() {
+    use crate::operations::install::progress::{Event, Platform, Progress};
+
+    set_platform(Box::new(HeadlessPlatform)).unwrap();
+    let window = MainWindow::new().unwrap();
+    let mut progress = Progress::new(Platform::Macos);
+    for waiting in [true, false, true] {
+        progress.receive(Event::ExternalInstaller(waiting));
+        super::install::sync_install_progress(&window, &progress);
+        assert_eq!(window.get_install_waiting_external(), waiting);
+    }
+    progress.finish(Err("Closed".into()));
+    super::install::sync_install_progress(&window, &progress);
+    assert!(!window.get_install_waiting_external());
+}
+
+#[test]
 fn a_missing_vscode_opens_a_popup_and_other_results_do_not() {
     use crate::operations::vscode::ExtensionSetup;
 

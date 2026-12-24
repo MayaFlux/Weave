@@ -1,3 +1,5 @@
+pub(crate) mod developer_tools;
+
 use crate::operations::install::progress::Stage;
 use crate::operations::install::run_command_with_log;
 use std::fs;
@@ -60,35 +62,6 @@ mod install_tests {
     fn maps_supported_channels_to_exact_mayaflux_formulas() {
         assert_eq!(formula_for_channel("stable").unwrap(), "mayaflux");
         assert_eq!(formula_for_channel("development").unwrap(), "mayaflux-dev");
-    }
-
-    #[test]
-    fn developer_tool_check_only_requests_native_installation_when_missing() {
-        use std::cell::RefCell;
-        for installed in [true, false] {
-            let calls = RefCell::new(Vec::new());
-            let result = super::check_developer_tools_with(|args| {
-                calls.borrow_mut().push(args.join(" "));
-                Ok(args == ["--install"] || installed)
-            });
-            if installed {
-                assert!(result.is_ok());
-                assert_eq!(*calls.borrow(), ["-p"]);
-            } else {
-                assert!(result.unwrap_err().contains("retry"));
-                assert_eq!(*calls.borrow(), ["-p", "--install"]);
-            }
-        }
-        assert!(
-            super::check_developer_tools_with(|_| Ok(false))
-                .unwrap_err()
-                .contains("Software Update")
-        );
-        assert!(
-            super::check_developer_tools_with(|_| Err("cancelled".into()))
-                .unwrap_err()
-                .contains("cancelled")
-        );
     }
 
     #[test]
@@ -675,13 +648,8 @@ pub fn install_macos(
     let formula =
         formula_for_channel(channel).map_err(crate::operations::install::InstallError::Failed)?;
     Stage::Prerequisites.report("Checking Apple developer tools and Homebrew…", log);
-    check_developer_tools_with(|arguments| {
-        let output = Command::new("/usr/bin/xcode-select")
-            .args(arguments)
-            .output()
-            .map_err(|error| format!("Could not run xcode-select: {error}"))?;
-        Ok(output.status.success())
-    })?;
+    developer_tools::ensure_selected(&mut developer_tools::SystemTools, log)
+        .map_err(|error| format!("{error} No Homebrew formula was changed."))?;
     log("Apple developer tools are selected.");
     log(&format!("Selected MayaFlux edition: {formula}"));
     let brew = ensure_brew_with(log, find_brew, || bootstrap_homebrew(log))?;
@@ -696,18 +664,6 @@ pub fn install_macos(
         crate::operations::install::InstallError::Failed(format!("MayaFlux is installed and the shell is configured, but Weave resource verification failed: {error}"))
     })?;
     Ok(message)
-}
-
-fn check_developer_tools_with(run: impl Fn(&[&str]) -> Result<bool, String>) -> Result<(), String> {
-    if run(&["-p"])? {
-        return Ok(());
-    }
-    let requested = run(&["--install"])?;
-    Err(if requested {
-        "Apple Command Line Tools are missing. Complete the native installation dialog, then retry Install MayaFlux. No Homebrew formula was changed."
-    } else {
-        "Apple Command Line Tools are unavailable and their installer could not be opened. Install them through Xcode or macOS Software Update, then retry. No Homebrew formula was changed."
-    }.into())
 }
 
 fn install_formula_with_brew(
@@ -784,7 +740,11 @@ fn install_formula_with_brew_at(
         } else {
             "install"
         };
-        if let Err(error) = install_brew_formula(brew, action, formula, log) {
+        let installed =
+            developer_tools::with_tools_recovery(&mut developer_tools::SystemTools, log, |log| {
+                install_brew_formula(brew, action, formula, &|line| log(line))
+            });
+        if let Err(error) = installed {
             let mut message = format!(
                 "Homebrew could not {action} {formula}: {error}\nReview the Homebrew output above before retrying."
             );

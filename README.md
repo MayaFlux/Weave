@@ -29,6 +29,8 @@ Each download includes the executable, templates, and resources needed to run We
 
 Open Weave and choose **Install MayaFlux**, then select **Stable** or **Development**. Weave checks your system, installs MayaFlux and its build dependencies, and configures the environment where needed.
 
+On a Mac without Apple's Command Line Tools, Weave asks first, then opens Apple's own installer. The download comes from Apple and its progress shows in Apple's window. Weave waits and carries on when it finishes; closing that window cancels. `Weave install` does the same from the command line.
+
 **Make the Weave CLI available in new terminals** is selected by default. Leave it selected to use the `Weave` command after installation, then open a new terminal. Uncheck it to leave your existing CLI setup untouched. You can also run `Weave install-cli` separately.
 
 To update MayaFlux, run installation again for your chosen stream. Development installs check build freshness and can reuse a recent, verified installation. Switching between Stable and Development requires confirmation before replacement.

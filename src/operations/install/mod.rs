@@ -38,7 +38,9 @@ pub fn install_mayaflux(
         if let progress::Event::Advisory(notice) = &event {
             advisories.lock().unwrap().push(notice.clone());
         }
-        log(&event.text());
+        if !matches!(event, progress::Event::ExternalInstaller(_)) {
+            log(&event.text());
+        }
     });
     for notice in advisories.into_inner().unwrap() {
         log(&format!(

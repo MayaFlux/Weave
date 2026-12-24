@@ -36,6 +36,11 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
         };
 
         let replace_conflict = window.get_install_replace_confirmed();
+        if !window.get_busy()
+            && ask_before_apple_tools(&window, &channel, replace_conflict, apple_tools_missing())
+        {
+            return;
+        }
         start_mayaflux_install(
             &install_controller,
             &window,
@@ -63,12 +68,49 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
             window.set_password_dialog_open(true);
         }
         #[cfg(not(target_os = "linux"))]
+        {
+            let channel = window.get_install_channel().to_string();
+            let replace_conflict = window.get_install_retry_replace_confirmed();
+            if ask_before_apple_tools(&window, &channel, replace_conflict, apple_tools_missing()) {
+                return;
+            }
+            start_mayaflux_install(&retry_controller, &window, channel, replace_conflict);
+        }
+    });
+
+    let weak_window_for_tools = window.as_weak();
+    let tools_controller = controller.clone();
+    window.on_confirm_apple_tools(move || {
+        let Some(window) = weak_window_for_tools.upgrade() else {
+            return;
+        };
+        window.set_tools_confirmation_open(false);
         start_mayaflux_install(
-            &retry_controller,
+            &tools_controller,
             &window,
-            window.get_install_channel().to_string(),
-            window.get_install_retry_replace_confirmed(),
+            window.get_pending_install_channel().to_string(),
+            window.get_install_replace_confirmed(),
         );
+    });
+
+    let weak_window_for_tools_cancel = window.as_weak();
+    window.on_cancel_apple_tools(move || {
+        let Some(window) = weak_window_for_tools_cancel.upgrade() else {
+            return;
+        };
+        window.set_tools_confirmation_open(false);
+        window.set_install_replace_confirmed(false);
+        publish_result(
+            &window,
+            ResultKind::Warning,
+            "Installation cancelled",
+            "Nothing was installed or changed.".to_owned(),
+        );
+    });
+
+    #[cfg(target_os = "macos")]
+    window.on_show_apple_installer(|| {
+        std::thread::spawn(crate::platform::macos::developer_tools::show_installer);
     });
 
     #[cfg(target_os = "linux")]
@@ -139,6 +181,33 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
             "No MayaFlux package was changed.".to_owned(),
         );
     });
+}
+
+fn apple_tools_missing() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::developer_tools::missing()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Explains Apple's installer and asks before it is opened.
+pub(super) fn ask_before_apple_tools(
+    window: &MainWindow,
+    channel: &str,
+    replace_conflict: bool,
+    tools_missing: bool,
+) -> bool {
+    if !tools_missing {
+        return false;
+    }
+    window.set_pending_install_channel(channel.into());
+    window.set_install_replace_confirmed(replace_conflict);
+    window.set_tools_confirmation_open(true);
+    true
 }
 
 /// Starts installation after required credentials and choices are available.
@@ -294,6 +363,7 @@ pub(super) fn sync_install_progress(window: &MainWindow, progress: &Progress) {
     }
     window.set_install_summary(progress.summary.clone().into());
     window.set_install_fraction(progress.fraction.unwrap_or(-1.0));
+    window.set_install_waiting_external(progress.external_installer);
     let advisories: Vec<_> = progress
         .advisories
         .iter()

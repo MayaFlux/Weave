@@ -109,7 +109,9 @@ export component MainWindow inherits Window {
 
     // Install dialogs and progress
     in-out property <bool> password_dialog_open: false;
+    in-out property <bool> tools_confirmation_open: false;
     in-out property <bool> vscode_missing_open: false;
+    in-out property <bool> install_waiting_external: false;
     in-out property <bool> conflict_confirmation_open: false;
     in-out property <string> conflict_confirmation_title: "";
     in-out property <string> conflict_confirmation_message: "";
@@ -176,6 +178,9 @@ export component MainWindow inherits Window {
     callback confirm_install_replacement();
     callback cancel_install_replacement();
     callback retry_install();
+    callback confirm_apple_tools();
+    callback cancel_apple_tools();
+    callback show_apple_installer();
     callback setup_vscode();
     callback open_vscode_download();
     callback dismiss_vscode_missing();
@@ -338,6 +343,8 @@ export component MainWindow inherits Window {
             channel: root.install_channel;
             summary: root.install_summary;
             fraction: root.install_fraction;
+            waiting_external: root.install_waiting_external;
+            show_external_installer => { root.show_apple_installer(); }
             advisories: root.install_advisories;
 
             open_driver_download(url) => { root.open_driver_download(url); }
@@ -400,6 +407,14 @@ export component MainWindow inherits Window {
             cancel => { root.cancel_install_replacement(); }
         }
 
+        if root.tools_confirmation_open: ConfirmationDialog {
+            eyebrow: "NEEDED FIRST";
+            title: "Install Apple's Command Line Tools?";
+            message: "MayaFlux needs them to build projects, and this Mac does not have them yet. Apple's own installer will open in a separate window and download them from Apple, which can take a while. Click Install in that window. Weave waits for it and then carries on.";
+            confirm_label: "Open Apple's Installer";
+            confirm => { root.confirm_apple_tools(); }
+            cancel => { root.cancel_apple_tools(); }
+        }
         if root.vscode_missing_open: ConfirmationDialog {
             eyebrow: "VS CODE NOT FOUND";
             title: "Install VS Code first";

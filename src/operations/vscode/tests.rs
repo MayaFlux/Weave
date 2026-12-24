@@ -3,6 +3,7 @@ use crate::filesystem::Temporary;
 use crate::operations::project::{ProjectOptions, create_project};
 use serde_json::Value;
 use std::fs;
+#[cfg(unix)]
 use std::sync::Mutex;
 
 fn project(temporary: &Temporary, with_vscode: bool) -> PathBuf {

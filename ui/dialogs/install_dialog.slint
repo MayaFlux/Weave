@@ -26,6 +26,8 @@ export component InstallDialog inherits Rectangle {
     in property <string> summary;
     in property <float> fraction;
     in property <[InstallationAdvisory]> advisories;
+    in property <bool> waiting_external;
+    callback show_external_installer;
     callback close;
     callback retry;
     callback open_driver_download(string);
@@ -87,6 +89,7 @@ export component InstallDialog inherits Rectangle {
                     status: root.steps[root.selected].status;
                     output: root.steps[root.selected].output;
                     fraction: root.selected == root.active ? root.fraction : -1;
+                    waiting_external: root.selected == root.active && root.waiting_external;
                 }
             }
             if !root.busy && root.advisories.length > 0: Rectangle {
@@ -137,6 +140,11 @@ export component InstallDialog inherits Rectangle {
             }
             HorizontalBox {
                 Rectangle { horizontal-stretch: 1; background: transparent; }
+                if root.busy && root.waiting_external: Button {
+                    text: "Show Apple's installer";
+                    primary: true;
+                    clicked => { root.show_external_installer(); }
+                }
                 if !root.busy && root.failed: Button {
                     text: "Retry";
                     primary: true;
