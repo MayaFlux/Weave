@@ -4,6 +4,8 @@
 
 Weave installs MayaFlux, creates CMake projects, and helps you maintain projects and community modules. Use the desktop app or the standalone CLI.
 
+Much of Weave is there to make the first steps frictionless for people who are new to C++ and its tooling, whether they come from creative and modular tools or from science, machine learning and Python. If you already work with package managers and CMake, use Weave from the command line as your project harness and skip the hand-holding: see [Weave for experienced developers](docs/advanced.md).
+
 ## Download
 
 Get the package for your platform from [Releases](https://github.com/MayaFlux/Weave/releases).
