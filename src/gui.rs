@@ -8,6 +8,7 @@ mod manage;
 mod state;
 mod update;
 mod view;
+mod vscode;
 
 use crate::MainWindow;
 use controller::GuiController;
@@ -37,6 +38,7 @@ pub fn run_gui() -> Result<(), Box<dyn std::error::Error>> {
     create::register(&window, &controller, &assets);
     install::register(&window, &controller);
     manage::register(&window, &controller, &assets);
+    vscode::register(&window, &controller);
     window.run()?;
     Ok(())
 }

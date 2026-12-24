@@ -11,4 +11,5 @@ pub mod project_options;
 pub mod project_refresh;
 pub mod project_run_report;
 pub mod project_validation;
+pub mod vscode;
 pub mod weave_release;

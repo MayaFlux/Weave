@@ -90,3 +90,7 @@ bash tests/release.sh
 ```
 
 These tests use controlled artifacts and fake Git/GitHub commands. The publishing command in `packaging/scripts/release.sh` is for the release job and changes remote releases and tags.
+
+## VS Code in tests
+
+Project creation installs VS Code extensions. Set `WEAVE_VSCODE_CLI` to a stand-in, or to a path that does not exist, in any test or package check that creates a project, so it never reaches your own VS Code.

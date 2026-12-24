@@ -10,6 +10,7 @@ use crate::operations::project::{
     self, ProjectCreationError, ProjectCreationResult, ProjectOptions, create_project_with_assets,
 };
 use crate::operations::project_from::{self, FolderCreation, FolderRequest, create_from_folder};
+use crate::operations::vscode::ExtensionSetup;
 use crate::{AppScreen, MainWindow, ResultKind};
 use slint::ComponentHandle;
 use std::path::{Path, PathBuf};
@@ -216,7 +217,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: 
                     }
                 };
 
-                let outcome = if folder.is_empty() {
+                let mut outcome = if folder.is_empty() {
                     project_creation_outcome(create_project_with_assets(
                         &name,
                         &destination,
@@ -233,11 +234,31 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: 
                         installed: selected,
                     }))
                 };
+                let mut extension = None;
+                if options.with_vscode && outcome.return_to_projects {
+                    let started = outcome.message.clone();
+                    worker.post(ticket.id, move |window| {
+                        publish_result(window, ResultKind::Success, "Setting up VS Code", started);
+                        window.set_result_busy(true);
+                    });
+                    let setup = super::vscode::extension(&worker, ticket.id);
+                    outcome.message = format!("{}\n{}", outcome.message, setup.message());
+                    if !matches!(
+                        setup,
+                        ExtensionSetup::Installed | ExtensionSetup::AlreadyInstalled
+                    ) {
+                        outcome.kind = ResultKind::Warning;
+                    }
+                    extension = Some(setup);
+                }
                 worker.complete(ticket.id, move |window| {
                     if outcome.return_to_projects {
                         window.set_screen(AppScreen::Projects);
                     }
                     publish_result(window, outcome.kind, outcome.title, outcome.message);
+                    if let Some(setup) = &extension {
+                        super::vscode::offer_download(window, setup);
+                    }
                 });
             });
         });

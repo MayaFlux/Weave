@@ -39,7 +39,9 @@ On Windows, setup and project validation offer driver update advice when the Win
 
 ## Create a project
 
-Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, include VS Code configuration, copy installed MayaFlux shader sources, and choose assets from the installed MayaFlux manifest. The picker can show the full list or just the entries with a selected tag. It keeps your selections while you browse other tags. Weave places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. From the CLI, use `Weave new <name> [destination] --asset <id>` for a specific asset. Repeat `--asset` to fetch more, or use `--fetch-assets` for the full list.
+Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, set up VS Code, copy installed MayaFlux shader sources, and choose assets from the installed MayaFlux manifest. The picker can show the full list or just the entries with a selected tag. It keeps your selections while you browse other tags. Weave places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. From the CLI, use `Weave new <name> [destination] --asset <id>` for a specific asset. Repeat `--asset` to fetch more, or use `--fetch-assets` for the full list.
+
+**VS Code setup** is on by default. It installs the C/C++ and CMake Tools extensions from Microsoft's marketplace and adds project settings so that CMake Tools configures the project without asking anything. Build and run it from the play button in the bottom bar, or press F5 to run it with the debugger attached. For an existing project, choose **VS Code Setup** in Manage Project, or run `Weave manage <project-dir> --vscode-setup`. From the CLI, `Weave new` does this unless you pass `--no-vscode`.
 
 ### Create from a folder
 

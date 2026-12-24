@@ -224,6 +224,13 @@ export component CreateProjectScreen inherits VerticalBox {
                             }
                         }
 
+                        if root.with_vscode: Text {
+                            text: "VS Code setup adds project settings and installs the C/C++ and CMake Tools extensions.";
+                            color: WeaveTheme.text-secondary;
+                            font-size: WeaveTheme.font-caption;
+                            wrap: word-wrap;
+                        }
+
                         CheckBox {
                             text: "Copy MayaFlux shader sources";
                             checked <=> root.copy_shader_sources;

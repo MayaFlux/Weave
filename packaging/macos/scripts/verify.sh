@@ -51,6 +51,8 @@ fi
 
 # Exercise the packaged CLI from an unrelated working directory. Templates are
 # embedded in the executable and the bundle also carries the resource snapshot.
+# Project creation must not reach the VS Code of whoever runs this check.
+export WEAVE_VSCODE_CLI="$TEMP_DIR/no-vscode"
 cd "$TEMP_DIR"
 "$CLI" --help > "$TEMP_DIR/help.txt"
 grep -q 'Weave community' "$TEMP_DIR/help.txt"

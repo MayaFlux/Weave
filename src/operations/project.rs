@@ -398,35 +398,11 @@ pub(crate) fn project_template_files(
     ]);
 
     if options.with_vscode {
-        files.extend([
-            (
-                ".vscode/settings.json",
-                include_str!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/resources/templates/project/vscode/settings.json"
-                ))
-                .replace("@PROJECT_NAME@", name),
-                false,
-            ),
-            (
-                ".vscode/tasks.json",
-                include_str!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/resources/templates/project/vscode/tasks.json"
-                ))
-                .replace("@PROJECT_NAME@", name),
-                false,
-            ),
-            (
-                ".vscode/launch.json",
-                include_str!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/resources/templates/project/vscode/launch.json"
-                ))
-                .replace("@PROJECT_NAME@", name),
-                false,
-            ),
-        ]);
+        files.extend(
+            super::vscode::templates(name)
+                .into_iter()
+                .map(|(path, contents)| (path, contents, false)),
+        );
     }
 
     files.push(("README.md", project_readme(name), false));

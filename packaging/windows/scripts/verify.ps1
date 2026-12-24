@@ -22,6 +22,8 @@ function New-PackagedProcess([string[]]$Arguments) {
     # Run outside the checkout without Git, Cargo, compilers or installed tools
     # on PATH. Do not edit the machine/user environment or touch the registry.
     $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+    # Project creation must not reach the VS Code of whoever runs this check.
+    $start.Environment['WEAVE_VSCODE_CLI'] = 'no-vscode-in-package-checks'
     $start.Environment['USERPROFILE'] = Join-Path $work 'profile'
     $start.Environment['HOME'] = Join-Path $work 'profile'
     $start.Environment['LOCALAPPDATA'] = Join-Path $work 'profile/Local'
@@ -96,7 +98,7 @@ try {
     if ((Get-Content -Raw -LiteralPath (Join-Path $project 'cmake/mayaflux.cmake')) -cne $enabledCmake) { throw 'Repeated packaged Manage changed an already enabled project.' }
     foreach ($resource in @('CMakeLists.txt','CMakePresets.json','src/main.cpp','src/user_project.hpp',
         'cmake/mayaflux.cmake','cmake/shaders.cmake','cmake/build_community.cmake',
-        '.vscode/settings.json','.vscode/tasks.json','.vscode/launch.json',
+        '.vscode/settings.json','.vscode/tasks.json','.vscode/launch.json','.vscode/extensions.json',
         'validate.ps1','run-report.ps1','validate.bat','run-report.bat')) {
         if (!(Test-Path -LiteralPath (Join-Path $project $resource) -PathType Leaf)) { throw "Embedded project resource is missing: $resource" }
     }

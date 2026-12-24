@@ -46,6 +46,9 @@ done
 LD_LIBRARY_PATH="$APPDIR/usr/lib" ldd "$BINARY" > "$TEMP_DIR/ldd.txt"
 if grep -q 'not found' "$TEMP_DIR/ldd.txt"; then cat "$TEMP_DIR/ldd.txt" >&2; fail "unresolved library"; fi
 
+# Project creation must not reach the VS Code of whoever runs this check.
+export WEAVE_VSCODE_CLI="$TEMP_DIR/no-vscode"
+
 run_package_case() {
     local launcher="$1" case_name="$2" case_dir="$TEMP_DIR/$2"
     local shims="$case_dir/shims" module_fixture="$case_dir/module-fixture"

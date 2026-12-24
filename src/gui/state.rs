@@ -17,6 +17,7 @@ pub(super) enum OperationKind {
     ApplyOptions,
     FetchProjectAssets,
     FetchDocs,
+    VsCodeSetup,
     PreviewRefresh,
     ApplyRefresh,
     Validation,

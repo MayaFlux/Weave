@@ -6,14 +6,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[test]
 fn standalone_binary_exposes_its_license_and_package_metadata() {
     let temporary = TestDirectory::new();
-    let license = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let license = weave_command()
         .arg("--license")
         .current_dir(&temporary.0)
         .output()
         .unwrap();
     assert!(license.status.success());
     assert_eq!(license.stdout, include_bytes!("../LICENSE.txt"));
-    let info = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let info = weave_command()
         .arg("--package-info")
         .current_dir(&temporary.0)
         .output()
@@ -68,8 +68,15 @@ fn make_example(root: &Path, relative: &str) {
     fs::write(source.join("user_project.hpp"), format!("// {relative}\n")).unwrap();
 }
 
+/// The binary under test, unable to find the developer's own VS Code.
+fn weave_command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_weave"));
+    command.env("WEAVE_VSCODE_CLI", "no-vscode-in-tests");
+    command
+}
+
 fn weave(arguments: &[&str], directory: &Path) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_weave"))
+    weave_command()
         .args(arguments)
         .current_dir(directory)
         .output()
@@ -228,7 +235,7 @@ fn cli_agent_skill_is_opt_in_for_new_projects() {
         ("ClaudeProject", "claude", ".claude/skills"),
         ("CopilotProject", "copilot", ".github/skills"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let output = weave_command()
             .args([
                 "new",
                 name,
@@ -280,7 +287,7 @@ fn cli_agent_skill_is_opt_in_for_new_projects() {
         );
     }
 
-    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let output = weave_command()
         .args(["new", "PlainProject", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -298,7 +305,7 @@ fn cli_agent_skill_preserves_project_instructions_and_local_edits() {
     let instructions = project.join("AGENTS.md");
     fs::write(&instructions, "Project instructions").unwrap();
     let run = || {
-        Command::new(env!("CARGO_BIN_EXE_weave"))
+        weave_command()
             .args([
                 "manage",
                 project.to_str().unwrap(),
@@ -350,7 +357,7 @@ fn cli_agent_skill_concurrent_installs_leave_one_complete_skill() {
     let temporary = TestDirectory::new();
     let project = create_manage_project(&temporary.0);
     let launch = || {
-        Command::new(env!("CARGO_BIN_EXE_weave"))
+        weave_command()
             .args([
                 "manage",
                 project.to_str().unwrap(),
@@ -381,7 +388,7 @@ fn cli_agent_skill_concurrent_installs_leave_one_complete_skill() {
 #[test]
 fn cli_agent_skill_rejects_unknown_agent_before_creating_a_project() {
     let temporary = TestDirectory::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let output = weave_command()
         .args([
             "new",
             "Typo",
@@ -425,7 +432,7 @@ fn cli_lists_project_assets_by_tag_without_fetching() {
     let prefix = temporary.0.join("MayaFlux");
     write_tagged_project_assets(&prefix.join("share/MayaFlux/assets/assets.json"));
     let list = |extra: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let output = weave_command()
             .args(["manage", project.to_str().unwrap(), "--list-assets"])
             .args(extra)
             .env("MAYAFLUX_ROOT", &prefix)
@@ -458,7 +465,7 @@ fn cli_fetches_only_requested_assets_from_project_manifest() {
     fs::create_dir_all(existing.parent().unwrap()).unwrap();
     fs::write(existing, "hello").unwrap();
     let run = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_weave"))
+        weave_command()
             .args([
                 "manage",
                 project.to_str().unwrap(),
@@ -497,7 +504,7 @@ fn cli_fetch_assets_uses_installed_manifest_for_new_and_manage() {
     let manifest = installed.join("share/MayaFlux/assets/assets.json");
     fs::create_dir_all(manifest.parent().unwrap()).unwrap();
     fs::write(&manifest, r#"{"schema_version":1,"assets":[]}"#).unwrap();
-    let created = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let created = weave_command()
         .args([
             "new",
             "AssetDemo",
@@ -512,7 +519,7 @@ fn cli_fetch_assets_uses_installed_manifest_for_new_and_manage() {
         "{}",
         String::from_utf8_lossy(&created.stderr)
     );
-    let managed = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let managed = weave_command()
         .args([
             "manage",
             temporary.0.join("AssetDemo").to_str().unwrap(),
@@ -542,7 +549,7 @@ fn cli_fetch_project_assets_reads_selected_manifest_and_keeps_conflicts() {
     )
     .unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args([
             "manage",
             project.to_str().unwrap(),
@@ -579,7 +586,7 @@ fn cli_fetch_project_assets_downloads_missing_verified_file() {
         "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then\n    shift\n    printf hello > \"$1\"\n    exit 0\n  fi\n  shift\ndone\nexit 2\n",
     );
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args([
             "manage",
             project.to_str().unwrap(),
@@ -605,7 +612,7 @@ fn failed_creation_asset_fetch_keeps_project_for_manage_retry() {
     let temporary = TestDirectory::new();
     let installed = temporary.0.join("Missing MayaFlux assets");
     fs::create_dir(&installed).unwrap();
-    let first = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let first = weave_command()
         .args([
             "new",
             "RetryDemo",
@@ -622,7 +629,7 @@ fn failed_creation_asset_fetch_keeps_project_for_manage_retry() {
     let manifest = installed.join("share/MayaFlux/assets/assets.json");
     fs::create_dir_all(manifest.parent().unwrap()).unwrap();
     fs::write(&manifest, r#"{"schema_version":1,"assets":[]}"#).unwrap();
-    let second = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let second = weave_command()
         .args(["manage", project.to_str().unwrap(), "--fetch-assets"])
         .env("MAYAFLUX_ROOT", &installed)
         .output()
@@ -659,7 +666,7 @@ fn cli_manage_fetch_repairs_differing_mayaflux_asset() {
         "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then\n    shift\n    printf hello > \"$1\"\n    exit 0\n  fi\n  shift\ndone\nexit 2\n",
     );
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["manage", project.to_str().unwrap(), "--fetch-assets"])
         .env("MAYAFLUX_ROOT", &installed)
         .env("PATH", path)
@@ -686,7 +693,7 @@ fn write_fake_tool(bin: &Path, name: &str, script: &str) {
 #[test]
 fn cli_creates_a_project_with_requested_options_and_platform_scripts() {
     let temporary = TestDirectory::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args([
             "new",
             "CliDemo",
@@ -759,7 +766,7 @@ fn cli_creates_a_project_with_requested_options_and_platform_scripts() {
 #[test]
 fn cli_rejects_unsafe_project_names_without_writing_files() {
     let temporary = TestDirectory::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["new", "../escape", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -776,7 +783,7 @@ fn cli_does_not_overwrite_an_existing_project() {
     fs::create_dir(&project).unwrap();
     fs::write(project.join("keep.txt"), "preserve").unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["new", "CliDemo", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -790,10 +797,7 @@ fn cli_does_not_overwrite_an_existing_project() {
 
 #[test]
 fn cli_help_exposes_project_and_install_operations() {
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
-        .arg("--help")
-        .output()
-        .unwrap();
+    let result = weave_command().arg("--help").output().unwrap();
     assert!(result.status.success());
     let help = String::from_utf8_lossy(&result.stdout);
     assert!(help.contains("Weave new"));
@@ -809,8 +813,7 @@ fn cli_help_exposes_project_and_install_operations() {
 #[test]
 fn manage_refresh_lists_differences_and_skips_selected_file() {
     let temporary = TestDirectory::new();
-    let binary = env!("CARGO_BIN_EXE_weave");
-    let created = Command::new(binary)
+    let created = weave_command()
         .args(["new", "RefreshDemo"])
         .arg(&temporary.0)
         .output()
@@ -823,7 +826,7 @@ fn manage_refresh_lists_differences_and_skips_selected_file() {
     let project = temporary.0.join("RefreshDemo");
     fs::write(project.join("src/main.cpp"), "custom main").unwrap();
     fs::remove_file(project.join("CMakePresets.json")).unwrap();
-    let preview = Command::new(binary)
+    let preview = weave_command()
         .arg("manage")
         .arg(&project)
         .arg("--refresh")
@@ -838,7 +841,7 @@ fn manage_refresh_lists_differences_and_skips_selected_file() {
     assert!(listing.contains("Changed: src/main.cpp"));
     assert!(listing.contains("Missing: CMakePresets.json"));
     assert!(!listing.contains("community.cmake"));
-    let applied = Command::new(binary)
+    let applied = weave_command()
         .arg("manage")
         .arg(&project)
         .args(["--refresh-apply", "--refresh-skip", "src/main.cpp"])
@@ -858,7 +861,7 @@ fn manage_refresh_lists_differences_and_skips_selected_file() {
 
 #[test]
 fn cli_rejects_invalid_install_channel_without_starting_an_install() {
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["install", "nightly"])
         .output()
         .unwrap();
@@ -883,7 +886,7 @@ fn cli_setup_leaves_shell_file_alone_when_local_bin_is_on_path() {
     let original = "export USER_VALUE=yes\n";
     fs::write(&bashrc, original).unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .arg("install-cli")
         .env_remove("APPIMAGE")
         .env("HOME", &temporary.0)
@@ -908,7 +911,7 @@ fn cli_setup_leaves_shell_file_alone_when_local_bin_is_on_path() {
 #[test]
 fn source_build_can_install_cli_without_reinstalling_mayaflux() {
     let temporary = TestDirectory::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .arg("install-cli")
         .env_remove("APPIMAGE")
         .env("HOME", &temporary.0)
@@ -944,7 +947,7 @@ fn source_build_writes_zsh_path_to_resolved_zdotdir() {
     fs::create_dir(&bin).unwrap();
     fs::create_dir(&zdotdir).unwrap();
     write_fake_tool(&bin, "zsh", "#!/bin/sh\nprintf '%s' \"$ZDOTDIR\"\n");
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .arg("install-cli")
         .env_remove("APPIMAGE")
         .env("HOME", &temporary.0)
@@ -1000,7 +1003,7 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
         permissions.set_mode(0o755);
         fs::set_permissions(path, permissions).unwrap();
     }
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["install", "stable"])
         .env("PATH", &bin)
         .env("WEAVE_TEST_LOG", &log)
@@ -1025,7 +1028,7 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
             .contains("$HOME/.local/bin")
     );
     fs::write(&appimage, b"release two").unwrap();
-    let skipped = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let skipped = weave_command()
         .args(["install", "stable", "--no-cli"])
         .env("PATH", &bin)
         .env("WEAVE_TEST_LOG", &log)
@@ -1041,7 +1044,7 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
         String::from_utf8_lossy(&skipped.stderr)
     );
     assert_eq!(fs::read(&installed_cli).unwrap(), b"release one");
-    let replaced = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let replaced = weave_command()
         .args(["install", "stable"])
         .env("PATH", &bin)
         .env("WEAVE_TEST_LOG", &log)
@@ -1065,7 +1068,7 @@ fn cli_installs_on_ubuntu_with_fake_package_tools_only() {
             .count(),
         1
     );
-    let source_build = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let source_build = weave_command()
         .args(["install", "stable"])
         .env("PATH", &bin)
         .env("WEAVE_TEST_LOG", &log)
@@ -1120,7 +1123,7 @@ fn cli_fedora_requires_conflict_approval_then_removes_and_installs() {
         "#!/bin/sh\nprintf 'dnf %s\\n' \"$*\" >> \"$WEAVE_TEST_LOG\"\nif [ \"$1\" = \"$WEAVE_FAIL\" ]; then exit 9; fi\nif [ \"$1\" = remove ]; then : > \"$WEAVE_TEST_STATE\"; fi\nif [ \"$1\" = install ]; then printf '%s' \"$3\" > \"$WEAVE_TEST_STATE\"; fi\n",
     );
     let run = |replace: bool, fail_step: &str| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_weave"));
+        let mut command = weave_command();
         command
             .args(["install", "stable", "--no-cli"])
             .env("PATH", &bin)
@@ -1198,7 +1201,7 @@ fn cli_arch_install_reads_terminal_password_without_echoing_it() {
     );
     let mut master = unsafe { fs::File::from_raw_fd(master_fd) };
     let slave = unsafe { fs::File::from_raw_fd(slave_fd) };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let mut child = weave_command()
         .args(["install", "development", "--no-cli"])
         .env("PATH", &bin)
         .env("WEAVE_TEST_ANSWER", &answer)
@@ -1293,7 +1296,7 @@ fn cli_arch_uses_fresh_checkout_and_cleans_it_after_install() {
         "makepkg",
         "#!/bin/sh\nprintf 'makepkg %s\\n' \"$*\" >> \"$WEAVE_TEST_LOG\"\n[ -d \"$2\" ] || exit 3\nprintf mayaflux-bin > \"$WEAVE_TEST_STATE\"\n",
     );
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["install", "stable", "--replace-conflict", "--no-cli"])
         .env("PATH", &bin)
         .env("WEAVE_TEST_LOG", &log)
@@ -1333,7 +1336,7 @@ fn cli_reports_missing_host_tool_before_package_query_or_change() {
             "#!/bin/sh\nprintf 'called\\n' >> \"$WEAVE_TEST_LOG\"\n",
         );
     }
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["install", "stable", "--replace-conflict"])
         .env("PATH", &bin)
         .env("WEAVE_TEST_LOG", &log)
@@ -1347,21 +1350,15 @@ fn cli_reports_missing_host_tool_before_package_query_or_change() {
 #[test]
 fn cli_reports_project_manage_validation_errors_without_network_access() {
     let temporary = TestDirectory::new();
-    let old_command = Command::new(env!("CARGO_BIN_EXE_weave"))
-        .arg("update")
-        .output()
-        .unwrap();
+    let old_command = weave_command().arg("update").output().unwrap();
     assert!(!old_command.status.success());
     assert!(String::from_utf8_lossy(&old_command.stderr).contains("Unknown command: update"));
 
-    let missing = Command::new(env!("CARGO_BIN_EXE_weave"))
-        .arg("manage")
-        .output()
-        .unwrap();
+    let missing = weave_command().arg("manage").output().unwrap();
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Usage: Weave manage"));
 
-    let unsafe_name = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let unsafe_name = weave_command()
         .args(["manage", temporary.0.to_str().unwrap(), "../escape"])
         .output()
         .unwrap();
@@ -1369,7 +1366,7 @@ fn cli_reports_project_manage_validation_errors_without_network_access() {
     assert!(String::from_utf8_lossy(&unsafe_name.stderr).contains("Invalid module name"));
     assert_eq!(fs::read_dir(&temporary.0).unwrap().count(), 0);
 
-    let invalid_project = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let invalid_project = weave_command()
         .args(["manage", temporary.0.to_str().unwrap(), "terrain_field"])
         .output()
         .unwrap();
@@ -1401,7 +1398,7 @@ fn cli_manage_validation_uses_the_project_script_and_returns_findings_status() {
     )
     .unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["manage", project.to_str().unwrap(), "--validate"])
         .output()
         .unwrap();
@@ -1439,7 +1436,7 @@ fn cli_validation_refreshes_only_legacy_optional_file_checks() {
     )
     .unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["manage", project.to_str().unwrap(), "--validate"])
         .output()
         .unwrap();
@@ -1483,7 +1480,7 @@ fn cli_manage_runs_the_report_script_and_prints_report_locations() {
     )
     .unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args([
             "manage",
             project.to_str().unwrap(),
@@ -1518,6 +1515,7 @@ fn bundled_windows_run_report_executes_a_fixture_and_preserves_reports() {
     let weave = std::env::var_os("WEAVE_TEST_EXECUTABLE")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_weave").into());
     let created = Command::new(&weave)
+        .env("WEAVE_VSCODE_CLI", "no-vscode-in-tests")
         .args(["new", "ReportFixture", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -1615,7 +1613,7 @@ fn cli_manage_adds_lila_idempotently_to_project_paths_with_spaces() {
     let temporary = TestDirectory::new();
     let project = create_manage_project(&temporary.0);
     for _ in 0..2 {
-        let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let result = weave_command()
             .args(["manage", project.to_str().unwrap(), "--with-lila"])
             .output()
             .unwrap();
@@ -1643,7 +1641,7 @@ fn cli_manage_copies_shader_sources_from_a_controlled_installation() {
     fs::write(install.join("nested/effect.frag"), "installed shader").unwrap();
     fs::write(project.join("data/shaders/custom.frag"), "user shader").unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["manage", project.to_str().unwrap(), "--copy-shader-sources"])
         .env("MAYAFLUX_ROOT", temporary.0.join("fake MayaFlux"))
         .output()
@@ -1678,7 +1676,7 @@ fn cli_manage_requires_explicit_shader_conflict_replacement() {
     fs::write(&destination, "user shader").unwrap();
     let install_root = temporary.0.join("fake MayaFlux");
 
-    let refused = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let refused = weave_command()
         .args(["manage", project.to_str().unwrap(), "--copy-shader-sources"])
         .env("MAYAFLUX_ROOT", &install_root)
         .output()
@@ -1687,7 +1685,7 @@ fn cli_manage_requires_explicit_shader_conflict_replacement() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("explicit replacement choice"));
     assert_eq!(fs::read(&destination).unwrap(), b"user shader");
 
-    let replaced = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let replaced = weave_command()
         .args([
             "manage",
             project.to_str().unwrap(),
@@ -1708,7 +1706,7 @@ fn cli_manage_requires_explicit_shader_conflict_replacement() {
 #[test]
 fn cli_creates_a_community_module_from_embedded_templates() {
     let temporary = TestDirectory::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args([
             "community",
             "audio_tools",
@@ -1786,7 +1784,7 @@ fn cli_creates_a_community_module_from_embedded_templates() {
     );
     assert!(!manifest_text.contains("@MODULE_NAME@"));
 
-    let default_result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let default_result = weave_command()
         .args(["community", "default_module", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -1810,7 +1808,7 @@ fn cli_creates_a_community_module_from_embedded_templates() {
 #[test]
 fn cli_rejects_invalid_community_names_without_writing_files() {
     let temporary = TestDirectory::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["community", "Bad-Name", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -1823,7 +1821,7 @@ fn cli_rejects_invalid_community_names_without_writing_files() {
 #[test]
 fn cli_rejects_invalid_community_minimum_versions_without_writing_files() {
     let temporary = TestDirectory::new();
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args([
             "community",
             "audio_tools",
@@ -1845,7 +1843,7 @@ fn cli_rejects_existing_community_module_without_overwriting_user_files() {
     let module = temporary.0.join("audio_tools");
     fs::create_dir(&module).unwrap();
     fs::write(module.join("keep.txt"), "user content").unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .args(["community", "audio_tools", temporary.0.to_str().unwrap()])
         .output()
         .unwrap();
@@ -1888,7 +1886,7 @@ fn cli_creates_and_manages_projects_through_directory_aliases() {
     link_directory(&workspace, &workspace_alias);
 
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_weave"))
+        weave_command()
             .current_dir(&temporary.0)
             .args(args)
             .output()
@@ -1918,7 +1916,7 @@ fn cli_creates_and_manages_projects_through_directory_aliases() {
 #[test]
 fn cli_rejects_linked_outputs_inside_an_aliased_project() {
     let temporary = TestDirectory::new();
-    let created = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let created = weave_command()
         .current_dir(&temporary.0)
         .args(["new", "LinkedDemo"])
         .output()
@@ -1933,7 +1931,7 @@ fn cli_rejects_linked_outputs_inside_an_aliased_project() {
     fs::write(&sentinel, "outside content").unwrap();
 
     let manage = |args: &[&str]| {
-        let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let result = weave_command()
             .arg("manage")
             .arg(&alias)
             .args(args)
@@ -1990,7 +1988,7 @@ fn cli_rejects_dangling_cyclic_and_file_aliases_and_preserves_linked_child_paths
     symlink("absent", target.join("Occupied")).unwrap();
 
     let run = |args: &[&str]| {
-        let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let result = weave_command()
             .current_dir(&temporary.0)
             .args(args)
             .output()
@@ -2029,7 +2027,7 @@ fn cli_rejects_a_linked_validation_script_inside_an_aliased_project() {
     .unwrap();
     symlink(&outside, project.join("validate.sh")).unwrap();
 
-    let result = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let result = weave_command()
         .arg("manage")
         .arg(alias)
         .arg("--validate")
@@ -2043,7 +2041,7 @@ fn cli_rejects_a_linked_validation_script_inside_an_aliased_project() {
 #[test]
 fn manage_fetch_docs_accepts_the_flag_and_validates_the_project() {
     let temporary = TestDirectory::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let output = weave_command()
         .arg("manage")
         .arg(&temporary.0)
         .arg("--fetch-docs")
@@ -2101,7 +2099,7 @@ esac
     )
     .unwrap();
     let run = |arguments: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_weave"))
+        weave_command()
             .current_dir(&temporary.0)
             .args(arguments)
             .env("MAYAFLUX_ROOT", &brew)
@@ -2169,7 +2167,7 @@ fn cli_uses_a_linked_mayaflux_installation_for_assets_and_shaders() {
     symlink(prefix.join("share/MayaFlux"), shared.join("share/MayaFlux")).unwrap();
 
     let manage = |root: &Path, options: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_weave"))
+        weave_command()
             .arg("manage")
             .arg(&project)
             .args(options)
@@ -2211,7 +2209,7 @@ fn cli_uses_a_linked_mayaflux_installation_for_assets_and_shaders() {
 #[test]
 fn cli_refresh_upgrades_a_stock_skill_and_keeps_edited_and_extra_files() {
     let temporary = TestDirectory::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+    let output = weave_command()
         .current_dir(&temporary.0)
         .args(["new", "SkillDemo", "--with-agent-skill", "codex"])
         .output()
@@ -2230,7 +2228,7 @@ fn cli_refresh_upgrades_a_stock_skill_and_keeps_edited_and_extra_files() {
     fs::write(&extra, "Local notes").unwrap();
 
     let run = |flag: &str| {
-        let output = Command::new(env!("CARGO_BIN_EXE_weave"))
+        let output = weave_command()
             .arg("manage")
             .arg(&project)
             .arg(flag)
@@ -2269,4 +2267,73 @@ fn cli_refresh_upgrades_a_stock_skill_and_keeps_edited_and_extra_files() {
     let updated = run("--refresh");
     assert!(updated.contains("No bundled project file updates are pending"));
     assert!(updated.contains("locally edited skill file"));
+}
+
+#[cfg(unix)]
+#[test]
+fn vscode_setup_installs_the_extension_on_new_and_manage() {
+    use std::os::unix::fs::PermissionsExt;
+    let temporary = TestDirectory::new();
+    let calls = temporary.0.join("calls");
+    let code = temporary.0.join("code");
+    fs::write(
+        &code,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n",
+            calls.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&code, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |arguments: &[&str]| {
+        let output = weave_command()
+            .env("WEAVE_VSCODE_CLI", &code)
+            .args(arguments)
+            .current_dir(&temporary.0)
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{text}");
+        text
+    };
+    let installs = || {
+        fs::read_to_string(&calls)
+            .unwrap_or_default()
+            .matches("--install-extension ms-vscode.cpptools")
+            .count()
+            .min(
+                fs::read_to_string(&calls)
+                    .unwrap_or_default()
+                    .matches("--install-extension ms-vscode.cmake-tools")
+                    .count(),
+            )
+    };
+
+    let created = run(&["new", "Plays"]);
+    assert!(created.contains("Microsoft"), "{created}");
+    assert_eq!(installs(), 1);
+
+    run(&["new", "Plain", "--no-vscode"]);
+    assert_eq!(installs(), 1);
+
+    let managed = run(&["manage", "Plain", "--vscode-setup"]);
+    assert!(managed.contains(".vscode/launch.json"), "{managed}");
+    assert_eq!(installs(), 2);
+}
+
+#[test]
+fn a_missing_vscode_still_leaves_a_complete_project_and_says_what_to_do() {
+    let temporary = TestDirectory::new();
+    let output = weave(&["new", "NoEditor"], &temporary.0);
+    assert!(output.status.success());
+    let warning = String::from_utf8_lossy(&output.stderr);
+    assert!(warning.contains("code.visualstudio.com"), "{warning}");
+    assert!(warning.contains("--vscode-setup"), "{warning}");
+    assert!(temporary.0.join("NoEditor/.vscode/launch.json").is_file());
+    let help = weave(&["--help"], &temporary.0);
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--vscode-setup"));
 }

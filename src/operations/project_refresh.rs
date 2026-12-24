@@ -36,7 +36,8 @@ pub struct RefreshResult {
     pub backup: Option<PathBuf>,
 }
 
-pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
+/// Checks that a folder is a MayaFlux project and reads its CMake project name.
+pub(crate) fn open_project(project: &Path) -> Result<(PathBuf, String), String> {
     crate::filesystem::no_links(project)?;
     let project =
         fs::canonicalize(project).map_err(|error| format!("Could not open project: {error}"))?;
@@ -71,6 +72,11 @@ pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
         })
         .ok_or("Could not determine project name")?;
     super::project::validate_name(&name).map_err(|error| error.to_string())?;
+    Ok((project, name))
+}
+
+pub fn preview(project: &Path) -> Result<RefreshPreview, String> {
+    let (project, name) = open_project(project)?;
     let lila_path = project.join("cmake/mayaflux.cmake");
     crate::filesystem::no_links(&lila_path)?;
     let with_lila = match fs::read_to_string(&lila_path) {

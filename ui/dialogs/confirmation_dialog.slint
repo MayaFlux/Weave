@@ -4,6 +4,9 @@ import { WeaveTheme } from "../theme.slint";
 export component ConfirmationDialog inherits Rectangle {
     in property <string> title;
     in property <string> message;
+    in property <string> eyebrow: "REPLACE INSTALLED EDITION?";
+    in property <string> confirm_label: "Replace and Install";
+    in property <string> cancel_label: "Cancel";
     callback confirm;
     callback cancel;
 
@@ -25,14 +28,14 @@ export component ConfirmationDialog inherits Rectangle {
         background: WeaveTheme.panel-background;
         VerticalBox {
             x: 28px; y: 26px; width: parent.width - 56px; height: parent.height - 52px; spacing: 14px;
-            Text { text: "REPLACE INSTALLED EDITION?"; color: WeaveTheme.warning-text; font-size: WeaveTheme.font-tiny; font-weight: 700; }
+            Text { text: root.eyebrow; color: WeaveTheme.warning-text; font-size: WeaveTheme.font-tiny; font-weight: 700; }
             Text { text: root.title; color: WeaveTheme.text-primary; font-size: WeaveTheme.font-dialog-title; font-weight: 650; wrap: word-wrap; }
             Text { text: root.message; color: WeaveTheme.text-body; font-size: WeaveTheme.font-small; wrap: word-wrap; vertical-stretch: 1; }
             HorizontalBox {
                 spacing: 12px;
-                Button { text: "Cancel"; clicked => { root.cancel(); } }
+                Button { text: root.cancel_label; clicked => { root.cancel(); } }
                 Rectangle { horizontal-stretch: 1; background: transparent; }
-                Button { text: "Replace and Install"; primary: true; clicked => { root.confirm(); } }
+                Button { text: root.confirm_label; primary: true; clicked => { root.confirm(); } }
             }
         }
     }

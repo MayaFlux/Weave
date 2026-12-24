@@ -109,6 +109,7 @@ export component MainWindow inherits Window {
 
     // Install dialogs and progress
     in-out property <bool> password_dialog_open: false;
+    in-out property <bool> vscode_missing_open: false;
     in-out property <bool> conflict_confirmation_open: false;
     in-out property <string> conflict_confirmation_title: "";
     in-out property <string> conflict_confirmation_message: "";
@@ -175,6 +176,9 @@ export component MainWindow inherits Window {
     callback confirm_install_replacement();
     callback cancel_install_replacement();
     callback retry_install();
+    callback setup_vscode();
+    callback open_vscode_download();
+    callback dismiss_vscode_missing();
     callback open_driver_download(string);
 
     Rectangle {
@@ -273,6 +277,7 @@ export component MainWindow inherits Window {
                 validate_project => { root.validate_project(); }
                 run_report => { root.run_report_dialog_open = true; }
                 refresh_project => { root.preview_project_refresh(); }
+                setup_vscode => { root.setup_vscode(); }
             }
 
             if root.asset_browser_open: AssetPickerPanel {
@@ -395,6 +400,15 @@ export component MainWindow inherits Window {
             cancel => { root.cancel_install_replacement(); }
         }
 
+        if root.vscode_missing_open: ConfirmationDialog {
+            eyebrow: "VS CODE NOT FOUND";
+            title: "Install VS Code first";
+            message: "Your project files are in place. Install VS Code, then open the project in Manage Project and choose VS Code Setup to add the C/C++ and CMake Tools extensions.";
+            confirm_label: "Open download page";
+            cancel_label: "Close";
+            confirm => { root.open_vscode_download(); }
+            cancel => { root.dismiss_vscode_missing(); }
+        }
         if root.shader_conflict_open: ShaderConflictDialog {
             files: root.shader_conflict_files;
 

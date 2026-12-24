@@ -141,6 +141,13 @@ pub const RESOURCES: &[(&str, &str)] = &[
         )),
     ),
     (
+        "vscode/extensions.json",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/resources/templates/project/vscode/extensions.json"
+        )),
+    ),
+    (
         "vscode/launch.json",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),

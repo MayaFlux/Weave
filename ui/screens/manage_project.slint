@@ -22,6 +22,7 @@ export component ManageProjectScreen inherits VerticalBox {
     callback validate_project;
     callback run_report;
     callback refresh_project;
+    callback setup_vscode;
 
     spacing: 12px;
 
@@ -276,7 +277,7 @@ export component ManageProjectScreen inherits VerticalBox {
                         }
 
                         Text {
-                            text: "Compare project templates with this Weave version. Review individual files and backups before applying a refresh.";
+                            text: "Refresh compares project templates with this Weave version, with backups. VS Code Setup adds project settings and installs two extensions.";
                             color: WeaveTheme.text-secondary;
                             font-size: WeaveTheme.font-body;
                             preferred-width: 0px;
@@ -296,6 +297,14 @@ export component ManageProjectScreen inherits VerticalBox {
                                 text: "Fetch Docs";
                                 enabled: !root.busy;
                                 clicked => { root.fetch_project_docs(); }
+                            }
+                        }
+
+                        HorizontalBox {
+                            AppButton {
+                                text: "VS Code Setup";
+                                enabled: !root.busy;
+                                clicked => { root.setup_vscode(); }
                             }
                         }
                     }

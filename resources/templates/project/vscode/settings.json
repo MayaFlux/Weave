@@ -1,8 +1,4 @@
 {
-    "extensions.recommendations": [
-        "ms-vscode.cpptools",
-        "ms-vscode.cmake-tools"
-    ],
     "C_Cpp.default.cppStandard": "c++23",
     "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
     "C_Cpp.default.includePath": [
@@ -13,7 +9,18 @@
     "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
     "C_Cpp.intelliSenseEngine": "default",
     "cmake.configureOnOpen": true,
-    "cmake.useCMakePresets": "always",
+    "cmake.useCMakePresets": "never",
+    "cmake.enableAutomaticKitScan": false,
+    "cmake.generator": "Ninja",
+    "cmake.defaultVariants": {
+        "buildType": {
+            "default": "release",
+            "choices": {
+                "release": { "short": "Release", "buildType": "Release" },
+                "debug": { "short": "Debug", "buildType": "Debug" }
+            }
+        }
+    },
     "cmake.buildBeforeRun": true,
     "files.associations": {
         "*.hpp": "cpp",

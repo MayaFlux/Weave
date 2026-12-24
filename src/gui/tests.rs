@@ -309,3 +309,21 @@ fn managed_project_stays_resolved_until_the_user_selects_another_folder() {
     assert_eq!(reselected, second.canonicalize().unwrap());
     assert_eq!(controller.selected_project(), Some(reselected));
 }
+
+#[test]
+fn a_missing_vscode_opens_a_popup_and_other_results_do_not() {
+    use crate::operations::vscode::ExtensionSetup;
+
+    set_platform(Box::new(HeadlessPlatform)).unwrap();
+    let window = MainWindow::new().unwrap();
+    for quiet in [
+        ExtensionSetup::Installed,
+        ExtensionSetup::AlreadyInstalled,
+        ExtensionSetup::Failed("offline".into()),
+    ] {
+        super::vscode::offer_download(&window, &quiet);
+        assert!(!window.get_vscode_missing_open());
+    }
+    super::vscode::offer_download(&window, &ExtensionSetup::CodeNotFound);
+    assert!(window.get_vscode_missing_open());
+}
