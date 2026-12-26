@@ -85,6 +85,13 @@ pub const RESOURCES: &[(&str, &str)] = &[
         )),
     ),
     (
+        "cmake/runtime_dlls.cmake",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/resources/templates/project/cmake/runtime_dlls.cmake"
+        )),
+    ),
+    (
         "cmake/shaders.cmake",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),

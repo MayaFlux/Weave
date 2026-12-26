@@ -256,14 +256,6 @@ pub(crate) fn project_template_files(
         } else {
             ""
         },
-    )
-    .replace(
-        "@LILA_DLL_COPY@",
-        if options.with_lila {
-            lila_dll_copy_block()
-        } else {
-            ""
-        },
     );
     let mut files = vec![
         (
@@ -303,6 +295,15 @@ pub(crate) fn project_template_files(
             false,
         ),
         ("cmake/mayaflux.cmake", mayaflux_cmake, false),
+        (
+            "cmake/runtime_dlls.cmake",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/resources/templates/project/cmake/runtime_dlls.cmake"
+            ))
+            .to_owned(),
+            false,
+        ),
         (
             "cmake/shaders.cmake",
             include_str!(concat!(
@@ -440,6 +441,7 @@ pub(crate) fn lila_debugger_path() -> &'static str {
     "$<TARGET_FILE_DIR:MayaFlux::MayaFluxHost>;"
 }
 
+/// Added when Lila is enabled in a project that copies its DLLs by name.
 pub(crate) fn lila_dll_copy_block() -> &'static str {
     r#"if(DEFINED ENV{MAYAFLUX_ROOT})
     if(EXISTS "$ENV{MAYAFLUX_ROOT}/bin/MayaFluxHost.dll")
@@ -585,6 +587,7 @@ mod tests {
         assert!(project.join("CMakePresets.json").is_file());
         assert!(project.join("community.cmake").is_file());
         assert!(project.join("cmake/shaders.cmake").is_file());
+        assert!(project.join("cmake/runtime_dlls.cmake").is_file());
         assert!(project.join(".vscode/settings.json").is_file());
         assert!(project.join(".vscode/tasks.json").is_file());
         assert!(project.join(".vscode/launch.json").is_file());
