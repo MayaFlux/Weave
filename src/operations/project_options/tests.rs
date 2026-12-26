@@ -36,8 +36,7 @@ fn project(root: &Path) -> PathBuf {
         "/resources/templates/project/cmake/mayaflux.cmake"
     ))
     .replace("@LILA_LINK_BLOCK@", "")
-    .replace("@LILA_DEBUGGER_PATH@", "")
-    .replace("@LILA_DLL_COPY@", "");
+    .replace("@LILA_DEBUGGER_PATH@", "");
     fs::write(project.join("cmake/mayaflux.cmake"), cmake).unwrap();
     project
 }
@@ -59,12 +58,10 @@ fn lila_edits_preserve_line_endings_and_custom_content() {
         let original = base
             .replace("@LILA_LINK_BLOCK@", "")
             .replace("@LILA_DEBUGGER_PATH@", "")
-            .replace("@LILA_DLL_COPY@", "")
             + custom;
         let expected = base
             .replace("@LILA_LINK_BLOCK@", lila_link_block())
             .replace("@LILA_DEBUGGER_PATH@", lila_debugger_path())
-            .replace("@LILA_DLL_COPY@", lila_dll_copy_block())
             + custom;
         let enabled = super::enable_lila(&original).unwrap();
         assert_eq!(enabled, expected);
@@ -122,8 +119,7 @@ fn applies_lila_and_shader_sources_idempotently_preserving_custom_cmake() {
         "/resources/templates/project/cmake/mayaflux.cmake"
     ))
     .replace("@LILA_LINK_BLOCK@", lila_link_block())
-    .replace("@LILA_DEBUGGER_PATH@", lila_debugger_path())
-    .replace("@LILA_DLL_COPY@", lila_dll_copy_block());
+    .replace("@LILA_DEBUGGER_PATH@", lila_debugger_path());
     expected.push_str("\n# User custom CMake setting\nset(USER_SETTING ON)\n");
 
     assert_eq!(after_first, after_second);
@@ -344,4 +340,35 @@ fn partial_multi_file_failure_rolls_back_and_allows_retry() {
         b"replacement"
     );
     assert_eq!(fs::read(project.join("nested/new.txt")).unwrap(), b"new");
+}
+
+/// The Windows section of a project made before the runtime DLL script, without Lila.
+const OLD_LAYOUT: &str = r#"# Optional: Lila (Live Coding JIT)
+
+elseif(PLATFORM_WINDOWS)
+    set_target_properties(${PROJECT_NAME} PROPERTIES
+        VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:MayaFlux::MayaFluxLib>;$ENV{PATH}"
+    )
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$ENV{MAYAFLUX_ROOT}/bin/MayaFluxLib.dll"
+            $<TARGET_FILE_DIR:${PROJECT_NAME}>
+    )
+
+    # Windows subsystem configuration
+endif()
+"#;
+
+#[test]
+fn lila_is_still_added_to_a_project_made_by_an_older_template() {
+    for newline in ["\n", "\r\n"] {
+        let old = OLD_LAYOUT.replace("\r\n", "\n").replace('\n', newline);
+
+        let enabled = super::enable_lila(&old).unwrap();
+
+        assert_eq!(enabled.matches(lila_dll_copy_block()).count(), 1);
+        assert!(enabled.contains(lila_link_block()));
+        assert!(enabled.contains(lila_debugger_path()));
+        assert_eq!(super::enable_lila(&enabled).unwrap(), enabled);
+    }
 }

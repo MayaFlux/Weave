@@ -96,11 +96,11 @@ try {
     }
     Invoke-PackagedCli @('manage',$project,'--with-lila') | Write-Host
     $enabledCmake = Get-Content -Raw -LiteralPath (Join-Path $project 'cmake/mayaflux.cmake')
-    if (!$enabledCmake.Contains('MayaFlux::MayaFluxHost') -or !$enabledCmake.Contains('MayaFluxHost.dll')) { throw 'Packaged Manage did not enable Lila integration.' }
+    if (!$enabledCmake.Contains('MayaFlux::MayaFluxHost') -or !$enabledCmake.Contains('runtime_dlls.cmake')) { throw 'Packaged Manage did not enable Lila integration.' }
     Invoke-PackagedCli @('manage',$project,'--with-lila') | Out-Null
     if ((Get-Content -Raw -LiteralPath (Join-Path $project 'cmake/mayaflux.cmake')) -cne $enabledCmake) { throw 'Repeated packaged Manage changed an already enabled project.' }
     foreach ($resource in @('CMakeLists.txt','CMakePresets.json','src/main.cpp','src/user_project.hpp',
-        'cmake/mayaflux.cmake','cmake/shaders.cmake','cmake/build_community.cmake',
+        'cmake/mayaflux.cmake','cmake/runtime_dlls.cmake','cmake/shaders.cmake','cmake/build_community.cmake',
         '.vscode/settings.json','.vscode/tasks.json','.vscode/launch.json','.vscode/extensions.json',
         'validate.ps1','run-report.ps1','validate.bat','run-report.bat')) {
         if (!(Test-Path -LiteralPath (Join-Path $project $resource) -PathType Leaf)) { throw "Embedded project resource is missing: $resource" }

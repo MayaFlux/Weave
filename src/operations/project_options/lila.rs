@@ -13,14 +13,14 @@ pub(super) fn inspect_lila(path: &Path) -> Result<FeatureStatus, ProjectOptionEr
     let normalized = cmake.replace("\r\n", "\n");
     let has_link = normalized.contains(lila_link_block());
     let has_debugger_path = cmake.contains(lila_debugger_path());
-    let has_host_runtime = cmake.contains("MayaFluxHost.dll")
-        && cmake.contains("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD");
-    if has_link && has_debugger_path && has_host_runtime {
+    let copies_runtime = copies_every_runtime_dll(&cmake);
+    let has_host_copy = copies_host_by_name(&cmake);
+    if has_link && has_debugger_path && (copies_runtime || has_host_copy) {
         return Ok(FeatureStatus::Enabled);
     }
     if !has_link
         && !has_debugger_path
-        && !has_host_runtime
+        && !has_host_copy
         && cmake.contains("# Optional: Lila (Live Coding JIT)")
         && cmake.contains("VS_DEBUGGER_ENVIRONMENT")
         && cmake.contains("# Windows subsystem configuration")
@@ -30,6 +30,17 @@ pub(super) fn inspect_lila(path: &Path) -> Result<FeatureStatus, ProjectOptionEr
     Ok(FeatureStatus::Unknown(
         "Some Lila integration is present or the expected CMake sections were changed. Review cmake/mayaflux.cmake before editing.".to_owned(),
     ))
+}
+
+/// Current templates copy whatever the executable needs, Lila included.
+fn copies_every_runtime_dll(cmake: &str) -> bool {
+    cmake.contains("runtime_dlls.cmake")
+}
+
+/// Older projects copy the Host DLL by name.
+fn copies_host_by_name(cmake: &str) -> bool {
+    cmake.contains("MayaFluxHost.dll")
+        && cmake.contains("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD")
 }
 
 /// Finds one exact insertion anchor while retaining its line ending.
@@ -51,12 +62,12 @@ pub(super) fn enable_lila(cmake: &str) -> Result<String, String> {
     let normalized = cmake.replace("\r\n", "\n");
     let has_link = normalized.contains(lila_link_block());
     let has_debugger = cmake.contains(lila_debugger_path());
-    let has_host_runtime = cmake.contains("MayaFluxHost.dll")
-        && cmake.contains("add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD");
-    if has_link && has_debugger && has_host_runtime {
+    let copies_runtime = copies_every_runtime_dll(cmake);
+    let has_host_copy = copies_host_by_name(cmake);
+    if has_link && has_debugger && (copies_runtime || has_host_copy) {
         return Ok(cmake.to_owned());
     }
-    if has_link || has_debugger || has_host_runtime {
+    if has_link || has_debugger || has_host_copy {
         return Err("Lila is partially configured in cmake/mayaflux.cmake. Review the existing integration and resolve it manually before retrying.".to_owned());
     }
     let link_anchor = line_anchor(cmake, "# Optional: Lila (Live Coding JIT)")
@@ -78,6 +89,9 @@ pub(super) fn enable_lila(cmake: &str) -> Result<String, String> {
         &format!("{debugger_anchor}{}", lila_debugger_path()),
         1,
     );
+    if copies_runtime {
+        return Ok(updated);
+    }
     let dll_block = lila_dll_copy_block();
     let runtime_label = "    # WEAVE: Lila Windows runtime integration";
     match updated.matches(runtime_label).count() {

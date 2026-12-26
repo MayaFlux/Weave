@@ -6,7 +6,7 @@ Read this when the person wants to change a running MayaFlux program, connect an
 
 Three things, and Weave does only the first:
 
-1. **Link `MayaFlux::MayaFluxHost`.** `Weave new <name> --with-lila` or `Weave manage <project> --with-lila` adds `target_link_libraries(${PROJECT_NAME} PRIVATE MayaFlux::MayaFluxHost)` to the project's CMake. On Windows it also copies `MayaFluxHost.dll` beside the executable. Reconfigure and rebuild after adding it.
+1. **Link `MayaFlux::MayaFluxHost`.** `Weave new <name> --with-lila` or `Weave manage <project> --with-lila` adds `target_link_libraries(${PROJECT_NAME} PRIVATE MayaFlux::MayaFluxHost)` to the project's CMake. On Windows the project copies every DLL it loads beside the executable, `MayaFluxHost.dll` and `Lila.dll` included. Reconfigure and rebuild after adding it.
 2. **Start a session from `compose()`.** Linking embeds the interpreter but starts nothing. Call `Host::start_session()` yourself.
 3. **Define `MAYAFLUX_LIVE` before the first MayaFlux include** in one translation unit, so objects made with `make_persistent_shared` and `store("key", obj)` are published to the live arena where evaluated code can find them.
 

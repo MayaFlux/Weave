@@ -89,32 +89,25 @@ elseif(PLATFORM_WINDOWS)
         VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:MayaFlux::MayaFluxLib>;@LILA_DEBUGGER_PATH@$ENV{PATH}"
     )
 
-    if(DEFINED MayaFlux_RUNTIME_LIBRARIES)
-        foreach(_DLL ${MayaFlux_RUNTIME_LIBRARIES})
-            if(EXISTS "${_DLL}")
-                add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${_DLL}"
-                        $<TARGET_FILE_DIR:${PROJECT_NAME}>
-                    COMMENT "Copying ${_DLL}"
-                )
-            endif()
-        endforeach()
-    else()
-        if(DEFINED ENV{MAYAFLUX_ROOT})
-            if(EXISTS "$ENV{MAYAFLUX_ROOT}/bin/MayaFluxLib.dll")
-                add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "$ENV{MAYAFLUX_ROOT}/bin/MayaFluxLib.dll"
-                        $<TARGET_FILE_DIR:${PROJECT_NAME}>
-                )
-            endif()
-
-        endif()
+    # Every DLL the executable needs goes beside it, so the build folder runs on its own.
+    # A target of its own, because POST_BUILD only runs when the executable relinks.
+    cmake_path(CONVERT "$ENV{FFMPEG_ROOT}" TO_CMAKE_PATH_LIST _ffmpeg_root NORMALIZE)
+    set(_runtime_tool "")
+    cmake_path(REPLACE_FILENAME CMAKE_CXX_COMPILER dumpbin.exe OUTPUT_VARIABLE _dumpbin)
+    if(EXISTS "${_dumpbin}")
+        set(_runtime_tool "-DCMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND=${_dumpbin}")
     endif()
 
-    # WEAVE: Lila Windows runtime integration
-    @LILA_DLL_COPY@
+    add_custom_target(${PROJECT_NAME}_runtime
+        COMMAND ${CMAKE_COMMAND}
+            ${_runtime_tool}
+            "-DROOTS=$<TARGET_RUNTIME_DLLS:${PROJECT_NAME}>"
+            "-DSEARCH=${_ffmpeg_root}/bin"
+            "-DDESTINATION=$<TARGET_FILE_DIR:${PROJECT_NAME}>"
+            -P "${CMAKE_CURRENT_LIST_DIR}/runtime_dlls.cmake"
+        VERBATIM
+    )
+    add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_runtime)
 
     # Windows subsystem configuration
     if(CMAKE_BUILD_TYPE STREQUAL "Release")

@@ -239,8 +239,7 @@ fn create_manage_project(root: &Path) -> PathBuf {
         "/resources/templates/project/cmake/mayaflux.cmake"
     ))
     .replace("@LILA_LINK_BLOCK@", "")
-    .replace("@LILA_DEBUGGER_PATH@", "")
-    .replace("@LILA_DLL_COPY@", "");
+    .replace("@LILA_DEBUGGER_PATH@", "");
     fs::write(project.join("cmake/mayaflux.cmake"), cmake).unwrap();
     project
 }
@@ -1636,7 +1635,8 @@ fn cli_manage_adds_lila_idempotently_to_project_paths_with_spaces() {
     let cmake = fs::read_to_string(project.join("cmake/mayaflux.cmake")).unwrap();
     assert_eq!(cmake.matches("MayaFlux::MayaFluxHost)").count(), 1);
     assert!(cmake.contains("$<TARGET_FILE_DIR:MayaFlux::MayaFluxHost>"));
-    assert!(cmake.contains("MayaFluxHost.dll"));
+    assert!(cmake.contains("runtime_dlls.cmake"));
+    assert!(!cmake.contains("MayaFluxHost.dll"));
 }
 
 #[test]
