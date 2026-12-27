@@ -21,6 +21,7 @@ pub struct RefreshFile {
     pub difference: Difference,
     original: Option<Vec<u8>>,
     replacement: Vec<u8>,
+    #[cfg_attr(not(unix), allow(dead_code))]
     executable: bool,
 }
 
@@ -205,29 +206,26 @@ pub fn apply(preview: &RefreshPreview, selected: &[PathBuf]) -> Result<RefreshRe
         })();
         if let Err(error) = result {
             let mut restore_errors = Vec::new();
-            if moved_original || file.original.is_none() {
-                if let Err(error) = fs::remove_file(&target) {
-                    if error.kind() != io::ErrorKind::NotFound {
-                        restore_errors.push(error.to_string());
-                    }
-                }
+            if (moved_original || file.original.is_none())
+                && let Err(error) = fs::remove_file(&target)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                restore_errors.push(error.to_string());
             }
-            if moved_original {
-                if let Err(error) = fs::rename(&saved, &target) {
-                    restore_errors.push(error.to_string());
-                }
+            if moved_original && let Err(error) = fs::rename(&saved, &target) {
+                restore_errors.push(error.to_string());
             }
             for done in completed.iter().rev() {
                 let path = preview.project.join(&done.relative);
-                if let Err(error) = fs::remove_file(&path) {
-                    if error.kind() != io::ErrorKind::NotFound {
-                        restore_errors.push(error.to_string());
-                    }
+                if let Err(error) = fs::remove_file(&path)
+                    && error.kind() != io::ErrorKind::NotFound
+                {
+                    restore_errors.push(error.to_string());
                 }
-                if done.original.is_some() {
-                    if let Err(error) = fs::rename(backup.join(&done.relative), &path) {
-                        restore_errors.push(error.to_string());
-                    }
+                if done.original.is_some()
+                    && let Err(error) = fs::rename(backup.join(&done.relative), &path)
+                {
+                    restore_errors.push(error.to_string());
                 }
             }
             let mut message = format!("Could not refresh {}: {error}", file.relative.display());

@@ -149,6 +149,7 @@ fn home(variable: &str) -> Result<PathBuf, String> {
     Ok(home)
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 fn replace_cli_file(source: &Path, destination: &Path) -> io::Result<()> {
     if source == destination {
         return Ok(());

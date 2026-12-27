@@ -29,9 +29,11 @@ fn prereleases_drafts_and_equal_or_older_versions_are_not_offered() {
 
 #[test]
 fn cached_notice_survives_check_cooldown_until_dismissed() {
-    let mut state = CheckState::default();
-    state.latest_version = "0.7.0".into();
-    state.last_check = 1_000_000;
+    let mut state = CheckState {
+        latest_version: "0.7.0".into(),
+        last_check: 1_000_000,
+        ..CheckState::default()
+    };
     assert!(!state.should_check(1_000_001));
     assert!(state.notice("0.6.0").is_some());
     state.dismissed_version = "0.7.0".into();

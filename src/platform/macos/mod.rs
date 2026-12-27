@@ -48,6 +48,497 @@ fn brew_candidates() -> Vec<PathBuf> {
     candidates
 }
 
+pub fn install_macos(
+    channel: &str,
+    replace_conflict: bool,
+    log: &(impl Fn(&str) + Sync),
+) -> Result<String, crate::operations::install::InstallError> {
+    let formula =
+        formula_for_channel(channel).map_err(crate::operations::install::InstallError::Failed)?;
+    Stage::Prerequisites.report("Checking Apple developer tools and Homebrew…", log);
+    developer_tools::ensure_selected(&mut developer_tools::SystemTools, log)
+        .map_err(|error| format!("{error} No Homebrew formula was changed."))?;
+    log("Apple developer tools are selected.");
+    log(&format!("Selected MayaFlux edition: {formula}"));
+    let brew = ensure_brew_with(log, find_brew, || bootstrap_homebrew(log))?;
+    let message = install_formula_with_brew(
+        &brew,
+        formula,
+        replace_conflict,
+        log,
+        configure_shell_environment,
+    )?;
+    crate::operations::install::verify_weave_resources(log).map_err(|error| {
+        crate::operations::install::InstallError::Failed(format!("MayaFlux is installed and the shell is configured, but Weave resource verification failed: {error}"))
+    })?;
+    Ok(message)
+}
+
+fn install_formula_with_brew(
+    brew: &std::path::Path,
+    formula: &str,
+    replace_conflict: bool,
+    log: &(impl Fn(&str) + Sync),
+    configure_environment: impl FnOnce(&std::path::Path, &str) -> Result<(), String>,
+) -> Result<String, crate::operations::install::InstallError> {
+    install_formula_with_brew_at(
+        brew,
+        formula,
+        replace_conflict,
+        log,
+        configure_environment,
+        unix_time_now(),
+    )
+}
+
+fn install_formula_with_brew_at(
+    brew: &std::path::Path,
+    formula: &str,
+    replace_conflict: bool,
+    log: &(impl Fn(&str) + Sync),
+    configure_environment: impl FnOnce(&std::path::Path, &str) -> Result<(), String>,
+    now: u64,
+) -> Result<String, crate::operations::install::InstallError> {
+    Stage::Framework.report(
+        "Installing and verifying the selected Homebrew formula and its dependencies…",
+        log,
+    );
+    let conflicting = if formula == "mayaflux" {
+        "mayaflux-dev"
+    } else {
+        "mayaflux"
+    };
+
+    log(&format!(
+        "Checking whether conflicting formula {conflicting} is installed…"
+    ));
+    let mut removed_conflict = false;
+    if brew_formula_installed(brew, conflicting, log) {
+        log(&format!(
+            "Found installed conflicting formula: {conflicting}"
+        ));
+        if !replace_conflict {
+            return Err(crate::operations::install::InstallError::Conflict {
+                installed_formula: conflicting.to_owned(),
+            });
+        }
+        log(&format!("Removing {conflicting} as requested…"));
+        run_brew_with_log(brew, &["uninstall", conflicting], log).map_err(|error| {
+            crate::operations::install::InstallError::Failed(format!(
+                "Could not remove {conflicting}: {error}"
+            ))
+        })?;
+        log(&format!("Removed {conflicting}."));
+        removed_conflict = true;
+    } else {
+        log("No conflicting MayaFlux formula is installed.");
+    }
+
+    let installed_development =
+        formula == "mayaflux-dev" && brew_formula_installed(brew, formula, log);
+    let fresh_development =
+        installed_development && development_formula_payload_is_fresh(brew, formula, now, log);
+    if fresh_development {
+        log(
+            "The installed development formula is fresh and its required payload files are present; skipping Homebrew reinstall.",
+        );
+    } else {
+        let action = if installed_development {
+            "reinstall"
+        } else {
+            "install"
+        };
+        let installed =
+            developer_tools::with_tools_recovery(&mut developer_tools::SystemTools, log, |log| {
+                install_brew_formula(brew, action, formula, &|line| log(line))
+            });
+        if let Err(error) = installed {
+            let mut message = format!(
+                "Homebrew could not {action} {formula}: {error}\nReview the Homebrew output above before retrying."
+            );
+            if removed_conflict {
+                message.push_str(&format!(
+                    "\nThe previous edition was removed. You can restore it with `{} install mayaflux/mayaflux/{conflicting}`.",
+                    brew.display()
+                ));
+            }
+            return Err(crate::operations::install::InstallError::Failed(message));
+        }
+    }
+    log("Verifying the installed formula…");
+    if !brew_formula_installed(brew, formula, log) {
+        return Err(crate::operations::install::InstallError::Failed(format!(
+            "Homebrew reported success, but '{formula}' is not listed as installed."
+        )));
+    }
+    log("Homebrew confirms the formula is installed.");
+    Stage::Environment.report("Configuring the managed MayaFlux shell environment…", log);
+    log("Resolving zsh configuration (login-shell ZDOTDIR first)…");
+    configure_environment(brew, formula).map_err(|error| {
+        crate::operations::install::InstallError::Failed(format!("{formula} is installed and verified, but zsh environment setup failed: {error}\nThe formula can be used directly with Homebrew while this is repaired."))
+    })?;
+    log("Updated the managed MayaFlux block in the resolved .zshenv.");
+    Ok(format!(
+        "{formula} installed and verified with Homebrew. Your zsh environment is configured."
+    ))
+}
+
+fn install_brew_formula(
+    brew: &std::path::Path,
+    action: &str,
+    formula: &str,
+    log: &(impl Fn(&str) + Sync),
+) -> Result<(), String> {
+    let full_formula = format!("mayaflux/mayaflux/{formula}");
+    log(&format!("{action} {full_formula} with Homebrew…"));
+    run_brew_with_log(brew, &[action, full_formula.as_str()], log)
+}
+
+fn development_formula_payload_is_fresh(
+    brew: &std::path::Path,
+    formula: &str,
+    now: u64,
+    log: &(impl Fn(&str) + Sync),
+) -> bool {
+    let prefix = match Command::new(brew).args(["--prefix", formula]).output() {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        }
+        Ok(output) => {
+            log(&format!(
+                "Could not determine the installed {formula} prefix ({}); reinstalling.",
+                output.status
+            ));
+            return false;
+        }
+        Err(error) => {
+            log(&format!(
+                "Could not query the installed {formula} prefix ({error}); reinstalling."
+            ));
+            return false;
+        }
+    };
+    if prefix.is_empty() {
+        log(&format!(
+            "Homebrew returned an empty {formula} prefix; reinstalling."
+        ));
+        return false;
+    }
+    let prefix = PathBuf::from(prefix);
+    let version_path = prefix.join("share/MayaFlux/.version");
+    let metadata: serde_json::Value = match fs::read(&version_path)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
+    {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            log(&format!(
+                "Could not read MayaFlux build metadata at {} ({error}); reinstalling.",
+                version_path.display()
+            ));
+            return false;
+        }
+    };
+    let payload_files = [prefix.join("env.sh"), version_path];
+    if let Some(missing) = payload_files.iter().find(|path| !path.is_file()) {
+        log(&format!(
+            "Installed MayaFlux payload is incomplete at {}; reinstalling.",
+            missing.display()
+        ));
+        return false;
+    }
+    crate::operations::install::release::development_build_is_fresh(
+        metadata
+            .get("build_time")
+            .and_then(serde_json::Value::as_str),
+        now,
+        log,
+    )
+}
+
+fn unix_time_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+fn find_brew() -> Option<PathBuf> {
+    brew_candidates()
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+}
+
+fn ensure_brew_with(
+    log: &(impl Fn(&str) + Sync),
+    mut discover: impl FnMut() -> Option<PathBuf>,
+    bootstrap: impl FnOnce() -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    if let Some(path) = discover() {
+        log(&format!("Homebrew found at {}", path.display()));
+        return Ok(path);
+    }
+    log("Homebrew was not found; starting its signed Apple Silicon package installer.");
+    bootstrap()?;
+    let path = discover().ok_or_else(|| {
+        "Homebrew's installer finished, but Homebrew was not found. If you cancelled the installer, retry; otherwise use Homebrew's installation troubleshooting guide: https://docs.brew.sh/Installation".to_owned()
+    })?;
+    log(&format!("Homebrew installed at {}", path.display()));
+    Ok(path)
+}
+
+fn bootstrap_homebrew(log: &(impl Fn(&str) + Sync)) -> Result<(), String> {
+    const PACKAGE_URL: &str =
+        "https://github.com/Homebrew/brew/releases/latest/download/Homebrew.pkg";
+    let package = std::env::temp_dir().join(format!(
+        "weave-homebrew-{}-{}.pkg",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos()
+    ));
+    bootstrap_homebrew_package(
+        &package,
+        log,
+        |path| {
+            log("Downloading Homebrew.pkg from Homebrew's latest official release…");
+            let mut download = Command::new("/usr/bin/curl");
+            download
+                .args([
+                    "--fail",
+                    "--location",
+                    "--show-error",
+                    "--progress-bar",
+                    "--retry",
+                    "2",
+                    "--output",
+                ])
+                .arg(path)
+                .arg(PACKAGE_URL);
+            let status = run_command_with_log(&mut download, "curl", &|line| {
+                crate::download::report_progress(line, log)
+            });
+            log(&crate::operations::install::progress::Event::Transfer(None)
+                .encode()
+                .expect("transfer is encodable"));
+            let status = status.map_err(|error| {
+                format!("Could not download Homebrew's official installer: {error}")
+            })?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err("Could not download Homebrew's official Apple Silicon installer. Check network access and retry.".to_owned())
+            }
+        },
+        |path| {
+            let signature = Command::new("/usr/sbin/pkgutil")
+                .args(["--check-signature"])
+                .arg(path)
+                .output()
+                .map_err(|error| {
+                    format!("Could not verify the Homebrew installer signature: {error}")
+                })?;
+            if signature.status.success() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Homebrew's downloaded package did not pass macOS package signature verification: {}",
+                    String::from_utf8_lossy(&signature.stderr).trim()
+                ))
+            }
+        },
+        |path| {
+            // Installer.app owns the native authorization and cancellation flow.
+            let status = Command::new("/usr/bin/open")
+                .args(["-W", "-a", "Installer"])
+                .arg(path)
+                .status()
+                .map_err(|error| {
+                    format!("Could not open Homebrew's package in Installer.app: {error}")
+                })?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err("Homebrew's native installer did not complete successfully.".to_owned())
+            }
+        },
+    )
+}
+
+fn bootstrap_homebrew_package(
+    package: &std::path::Path,
+    log: &(impl Fn(&str) + Sync),
+    download: impl FnOnce(&std::path::Path) -> Result<(), String>,
+    verify_signature: impl FnOnce(&std::path::Path) -> Result<(), String>,
+    open_installer: impl FnOnce(&std::path::Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let result = (|| {
+        download(package)?;
+        log("Download complete; checking the macOS package signature…");
+        verify_signature(package)?;
+        log("Package signature verified. Opening macOS Installer for authorization…");
+        open_installer(package)?;
+        log("macOS Installer closed; checking for Homebrew…");
+        Ok(())
+    })();
+    let _ = fs::remove_file(package);
+    result
+}
+
+fn formula_for_channel(channel: &str) -> Result<&'static str, String> {
+    match channel {
+        "stable" => Ok("mayaflux"),
+        "development" => Ok("mayaflux-dev"),
+        _ => Err(format!("Unsupported MayaFlux install channel: {channel}")),
+    }
+}
+
+fn brew_formula_installed(
+    brew: &std::path::Path,
+    formula: &str,
+    log: &(impl Fn(&str) + Sync),
+) -> bool {
+    let result = Command::new(brew)
+        .args(["list", "--formula", formula])
+        .output();
+    match result {
+        Ok(output) => {
+            for line in String::from_utf8_lossy(&output.stderr).lines() {
+                if !line.starts_with("Error: No such keg: ") {
+                    log(line);
+                }
+            }
+            output.status.success()
+        }
+        Err(error) => {
+            log(&format!(
+                "Could not check installed formula {formula}: {error}"
+            ));
+            false
+        }
+    }
+}
+
+fn run_brew_with_log(
+    brew: &std::path::Path,
+    arguments: &[&str],
+    log: &(impl Fn(&str) + Sync),
+) -> Result<(), String> {
+    log(&format!("$ {} {}", brew.display(), arguments.join(" ")));
+    let mut command = Command::new(brew);
+    command.args(arguments);
+    let status = run_command_with_log(&mut command, &brew.display().to_string(), log)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("command exited with {status}"))
+    }
+}
+
+fn configure_shell_environment(brew: &std::path::Path, formula: &str) -> Result<(), String> {
+    let prefix = Command::new(brew)
+        .args(["--prefix", formula])
+        .output()
+        .map_err(|error| format!("Could not query Homebrew formula prefix: {error}"))?;
+    if !prefix.status.success() {
+        return Err("Could not determine the installed MayaFlux Homebrew prefix.".to_owned());
+    }
+    let prefix = String::from_utf8_lossy(&prefix.stdout).trim().to_owned();
+    if prefix.is_empty() {
+        return Err("Homebrew returned an empty MayaFlux formula prefix.".to_owned());
+    }
+
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Could not determine the logged-in user's home directory.".to_owned())?;
+    let path = user_zshenv_path(&home);
+    update_shell_environment(&path, &prefix)
+        .map_err(|error| format!("Failed to update {}: {error}", path.display()))
+}
+
+pub(crate) fn user_zshenv_path(home: &std::path::Path) -> PathBuf {
+    // Resolve ZDOTDIR through a zsh login shell so both environment and CLI
+    // setup edit the same startup file.
+    let zdotdir = Command::new("/bin/zsh")
+        .args(["-lc", "printf %s \"${ZDOTDIR:-}\""])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .unwrap_or_default();
+    resolve_zshenv_path(home, Some(&zdotdir))
+}
+
+fn resolve_zshenv_path(home: &std::path::Path, zdotdir: Option<&str>) -> PathBuf {
+    if let Some(directory) = zdotdir.filter(|value| !value.trim().is_empty()) {
+        let path = PathBuf::from(directory);
+        if path.is_dir() {
+            return path.join(".zshenv");
+        }
+    }
+    home.join(".zshenv")
+}
+
+fn update_shell_environment(path: &std::path::Path, brew_prefix: &str) -> std::io::Result<()> {
+    use std::io;
+
+    if let Ok(metadata) = fs::symlink_metadata(path)
+        && metadata.file_type().is_symlink()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing to edit a symbolic link",
+        ));
+    }
+    let exists = path.exists();
+    let original = if exists {
+        fs::read_to_string(path)?
+    } else {
+        String::new()
+    };
+    let backup = PathBuf::from(format!("{}.weave-backup", path.display()));
+    if exists && !original.contains("# MayaFlux") {
+        fs::write(&backup, original.as_bytes())?;
+    }
+
+    let mut retained = Vec::new();
+    let mut skip_managed_source = false;
+    for line in original.lines() {
+        if line.contains("# MayaFlux") {
+            skip_managed_source = true;
+            continue;
+        }
+        if skip_managed_source && line.trim_start().starts_with("source ") {
+            skip_managed_source = false;
+            continue;
+        }
+        skip_managed_source = false;
+        if line.contains("MAYAFLUX_ROOT")
+            || line.contains("mayaflux_env.sh")
+            || line.contains("mayaflux") && line.contains("/env.sh")
+        {
+            continue;
+        }
+        retained.push(line);
+    }
+    while retained.last().is_some_and(|line| line.is_empty()) {
+        retained.pop();
+    }
+    let source = format!("{}/env.sh", brew_prefix.trim_end_matches('/'));
+    let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+    let block = format!(
+        "# MayaFlux (installed via Homebrew)\nsource {}\n",
+        quote(&source)
+    );
+    let mut content = retained.join("\n");
+    if !content.is_empty() {
+        content.push_str("\n\n");
+    }
+    content.push_str(&block);
+    crate::filesystem::atomic_write(path, content.as_bytes())
+}
+
 #[cfg(test)]
 mod install_tests {
     use super::{
@@ -533,495 +1024,4 @@ mod install_tests {
     fn rejects_unknown_install_channels_before_running_commands() {
         assert!(formula_for_channel("nightly").is_err());
     }
-}
-
-pub fn install_macos(
-    channel: &str,
-    replace_conflict: bool,
-    log: &(impl Fn(&str) + Sync),
-) -> Result<String, crate::operations::install::InstallError> {
-    let formula =
-        formula_for_channel(channel).map_err(crate::operations::install::InstallError::Failed)?;
-    Stage::Prerequisites.report("Checking Apple developer tools and Homebrew…", log);
-    developer_tools::ensure_selected(&mut developer_tools::SystemTools, log)
-        .map_err(|error| format!("{error} No Homebrew formula was changed."))?;
-    log("Apple developer tools are selected.");
-    log(&format!("Selected MayaFlux edition: {formula}"));
-    let brew = ensure_brew_with(log, find_brew, || bootstrap_homebrew(log))?;
-    let message = install_formula_with_brew(
-        &brew,
-        formula,
-        replace_conflict,
-        log,
-        configure_shell_environment,
-    )?;
-    crate::operations::install::verify_weave_resources(log).map_err(|error| {
-        crate::operations::install::InstallError::Failed(format!("MayaFlux is installed and the shell is configured, but Weave resource verification failed: {error}"))
-    })?;
-    Ok(message)
-}
-
-fn install_formula_with_brew(
-    brew: &std::path::Path,
-    formula: &str,
-    replace_conflict: bool,
-    log: &(impl Fn(&str) + Sync),
-    configure_environment: impl FnOnce(&std::path::Path, &str) -> Result<(), String>,
-) -> Result<String, crate::operations::install::InstallError> {
-    install_formula_with_brew_at(
-        brew,
-        formula,
-        replace_conflict,
-        log,
-        configure_environment,
-        unix_time_now(),
-    )
-}
-
-fn install_formula_with_brew_at(
-    brew: &std::path::Path,
-    formula: &str,
-    replace_conflict: bool,
-    log: &(impl Fn(&str) + Sync),
-    configure_environment: impl FnOnce(&std::path::Path, &str) -> Result<(), String>,
-    now: u64,
-) -> Result<String, crate::operations::install::InstallError> {
-    Stage::Framework.report(
-        "Installing and verifying the selected Homebrew formula and its dependencies…",
-        log,
-    );
-    let conflicting = if formula == "mayaflux" {
-        "mayaflux-dev"
-    } else {
-        "mayaflux"
-    };
-
-    log(&format!(
-        "Checking whether conflicting formula {conflicting} is installed…"
-    ));
-    let mut removed_conflict = false;
-    if brew_formula_installed(brew, conflicting, log) {
-        log(&format!(
-            "Found installed conflicting formula: {conflicting}"
-        ));
-        if !replace_conflict {
-            return Err(crate::operations::install::InstallError::Conflict {
-                installed_formula: conflicting.to_owned(),
-            });
-        }
-        log(&format!("Removing {conflicting} as requested…"));
-        run_brew_with_log(brew, &["uninstall", conflicting], log).map_err(|error| {
-            crate::operations::install::InstallError::Failed(format!(
-                "Could not remove {conflicting}: {error}"
-            ))
-        })?;
-        log(&format!("Removed {conflicting}."));
-        removed_conflict = true;
-    } else {
-        log("No conflicting MayaFlux formula is installed.");
-    }
-
-    let installed_development =
-        formula == "mayaflux-dev" && brew_formula_installed(brew, formula, log);
-    let fresh_development =
-        installed_development && development_formula_payload_is_fresh(brew, formula, now, log);
-    if fresh_development {
-        log(
-            "The installed development formula is fresh and its required payload files are present; skipping Homebrew reinstall.",
-        );
-    } else {
-        let action = if installed_development {
-            "reinstall"
-        } else {
-            "install"
-        };
-        let installed =
-            developer_tools::with_tools_recovery(&mut developer_tools::SystemTools, log, |log| {
-                install_brew_formula(brew, action, formula, &|line| log(line))
-            });
-        if let Err(error) = installed {
-            let mut message = format!(
-                "Homebrew could not {action} {formula}: {error}\nReview the Homebrew output above before retrying."
-            );
-            if removed_conflict {
-                message.push_str(&format!(
-                    "\nThe previous edition was removed. You can restore it with `{} install mayaflux/mayaflux/{conflicting}`.",
-                    brew.display()
-                ));
-            }
-            return Err(crate::operations::install::InstallError::Failed(message));
-        }
-    }
-    log("Verifying the installed formula…");
-    if !brew_formula_installed(brew, formula, log) {
-        return Err(crate::operations::install::InstallError::Failed(format!(
-            "Homebrew reported success, but '{formula}' is not listed as installed."
-        )));
-    }
-    log("Homebrew confirms the formula is installed.");
-    Stage::Environment.report("Configuring the managed MayaFlux shell environment…", log);
-    log("Resolving zsh configuration (login-shell ZDOTDIR first)…");
-    configure_environment(brew, formula).map_err(|error| {
-        crate::operations::install::InstallError::Failed(format!("{formula} is installed and verified, but zsh environment setup failed: {error}\nThe formula can be used directly with Homebrew while this is repaired."))
-    })?;
-    log("Updated the managed MayaFlux block in the resolved .zshenv.");
-    Ok(format!(
-        "{formula} installed and verified with Homebrew. Your zsh environment is configured."
-    ))
-}
-
-fn install_brew_formula(
-    brew: &std::path::Path,
-    action: &str,
-    formula: &str,
-    log: &(impl Fn(&str) + Sync),
-) -> Result<(), String> {
-    let full_formula = format!("mayaflux/mayaflux/{formula}");
-    log(&format!("{action} {full_formula} with Homebrew…"));
-    run_brew_with_log(brew, &[action, full_formula.as_str()], log)
-}
-
-fn development_formula_payload_is_fresh(
-    brew: &std::path::Path,
-    formula: &str,
-    now: u64,
-    log: &(impl Fn(&str) + Sync),
-) -> bool {
-    let prefix = match Command::new(brew).args(["--prefix", formula]).output() {
-        Ok(output) if output.status.success() => {
-            String::from_utf8_lossy(&output.stdout).trim().to_owned()
-        }
-        Ok(output) => {
-            log(&format!(
-                "Could not determine the installed {formula} prefix ({}); reinstalling.",
-                output.status
-            ));
-            return false;
-        }
-        Err(error) => {
-            log(&format!(
-                "Could not query the installed {formula} prefix ({error}); reinstalling."
-            ));
-            return false;
-        }
-    };
-    if prefix.is_empty() {
-        log(&format!(
-            "Homebrew returned an empty {formula} prefix; reinstalling."
-        ));
-        return false;
-    }
-    let prefix = PathBuf::from(prefix);
-    let version_path = prefix.join("share/MayaFlux/.version");
-    let metadata: serde_json::Value = match fs::read(&version_path)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
-    {
-        Ok(metadata) => metadata,
-        Err(error) => {
-            log(&format!(
-                "Could not read MayaFlux build metadata at {} ({error}); reinstalling.",
-                version_path.display()
-            ));
-            return false;
-        }
-    };
-    let payload_files = [prefix.join("env.sh"), version_path];
-    if let Some(missing) = payload_files.iter().find(|path| !path.is_file()) {
-        log(&format!(
-            "Installed MayaFlux payload is incomplete at {}; reinstalling.",
-            missing.display()
-        ));
-        return false;
-    }
-    crate::operations::install::release::development_build_is_fresh(
-        metadata
-            .get("build_time")
-            .and_then(serde_json::Value::as_str),
-        now,
-        log,
-    )
-}
-
-fn unix_time_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
-}
-
-fn find_brew() -> Option<PathBuf> {
-    brew_candidates()
-        .into_iter()
-        .find(|candidate| candidate.is_file())
-}
-
-fn ensure_brew_with(
-    log: &(impl Fn(&str) + Sync),
-    mut discover: impl FnMut() -> Option<PathBuf>,
-    bootstrap: impl FnOnce() -> Result<(), String>,
-) -> Result<PathBuf, String> {
-    if let Some(path) = discover() {
-        log(&format!("Homebrew found at {}", path.display()));
-        return Ok(path);
-    }
-    log("Homebrew was not found; starting its signed Apple Silicon package installer.");
-    bootstrap()?;
-    let path = discover().ok_or_else(|| {
-        "Homebrew's installer finished, but Homebrew was not found. If you cancelled the installer, retry; otherwise use Homebrew's installation troubleshooting guide: https://docs.brew.sh/Installation".to_owned()
-    })?;
-    log(&format!("Homebrew installed at {}", path.display()));
-    Ok(path)
-}
-
-fn bootstrap_homebrew(log: &(impl Fn(&str) + Sync)) -> Result<(), String> {
-    const PACKAGE_URL: &str =
-        "https://github.com/Homebrew/brew/releases/latest/download/Homebrew.pkg";
-    let package = std::env::temp_dir().join(format!(
-        "weave-homebrew-{}-{}.pkg",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos()
-    ));
-    bootstrap_homebrew_package(
-        &package,
-        log,
-        |path| {
-            log("Downloading Homebrew.pkg from Homebrew's latest official release…");
-            let mut download = Command::new("/usr/bin/curl");
-            download
-                .args([
-                    "--fail",
-                    "--location",
-                    "--show-error",
-                    "--progress-bar",
-                    "--retry",
-                    "2",
-                    "--output",
-                ])
-                .arg(path)
-                .arg(PACKAGE_URL);
-            let status = run_command_with_log(&mut download, "curl", &|line| {
-                crate::download::report_progress(line, log)
-            });
-            log(&crate::operations::install::progress::Event::Transfer(None)
-                .encode()
-                .expect("transfer is encodable"));
-            let status = status.map_err(|error| {
-                format!("Could not download Homebrew's official installer: {error}")
-            })?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err("Could not download Homebrew's official Apple Silicon installer. Check network access and retry.".to_owned())
-            }
-        },
-        |path| {
-            let signature = Command::new("/usr/sbin/pkgutil")
-                .args(["--check-signature"])
-                .arg(path)
-                .output()
-                .map_err(|error| {
-                    format!("Could not verify the Homebrew installer signature: {error}")
-                })?;
-            if signature.status.success() {
-                Ok(())
-            } else {
-                Err(format!(
-                    "Homebrew's downloaded package did not pass macOS package signature verification: {}",
-                    String::from_utf8_lossy(&signature.stderr).trim()
-                ))
-            }
-        },
-        |path| {
-            // Installer.app owns the native authorization and cancellation flow.
-            let status = Command::new("/usr/bin/open")
-                .args(["-W", "-a", "Installer"])
-                .arg(path)
-                .status()
-                .map_err(|error| {
-                    format!("Could not open Homebrew's package in Installer.app: {error}")
-                })?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err("Homebrew's native installer did not complete successfully.".to_owned())
-            }
-        },
-    )
-}
-
-fn bootstrap_homebrew_package(
-    package: &std::path::Path,
-    log: &(impl Fn(&str) + Sync),
-    download: impl FnOnce(&std::path::Path) -> Result<(), String>,
-    verify_signature: impl FnOnce(&std::path::Path) -> Result<(), String>,
-    open_installer: impl FnOnce(&std::path::Path) -> Result<(), String>,
-) -> Result<(), String> {
-    let result = (|| {
-        download(package)?;
-        log("Download complete; checking the macOS package signature…");
-        verify_signature(package)?;
-        log("Package signature verified. Opening macOS Installer for authorization…");
-        open_installer(package)?;
-        log("macOS Installer closed; checking for Homebrew…");
-        Ok(())
-    })();
-    let _ = fs::remove_file(package);
-    result
-}
-
-fn formula_for_channel(channel: &str) -> Result<&'static str, String> {
-    match channel {
-        "stable" => Ok("mayaflux"),
-        "development" => Ok("mayaflux-dev"),
-        _ => Err(format!("Unsupported MayaFlux install channel: {channel}")),
-    }
-}
-
-fn brew_formula_installed(
-    brew: &std::path::Path,
-    formula: &str,
-    log: &(impl Fn(&str) + Sync),
-) -> bool {
-    let result = Command::new(brew)
-        .args(["list", "--formula", formula])
-        .output();
-    match result {
-        Ok(output) => {
-            for line in String::from_utf8_lossy(&output.stderr).lines() {
-                if !line.starts_with("Error: No such keg: ") {
-                    log(line);
-                }
-            }
-            output.status.success()
-        }
-        Err(error) => {
-            log(&format!(
-                "Could not check installed formula {formula}: {error}"
-            ));
-            false
-        }
-    }
-}
-
-fn run_brew_with_log(
-    brew: &std::path::Path,
-    arguments: &[&str],
-    log: &(impl Fn(&str) + Sync),
-) -> Result<(), String> {
-    log(&format!("$ {} {}", brew.display(), arguments.join(" ")));
-    let mut command = Command::new(brew);
-    command.args(arguments);
-    let status = run_command_with_log(&mut command, &brew.display().to_string(), log)?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("command exited with {status}"))
-    }
-}
-
-fn configure_shell_environment(brew: &std::path::Path, formula: &str) -> Result<(), String> {
-    let prefix = Command::new(brew)
-        .args(["--prefix", formula])
-        .output()
-        .map_err(|error| format!("Could not query Homebrew formula prefix: {error}"))?;
-    if !prefix.status.success() {
-        return Err("Could not determine the installed MayaFlux Homebrew prefix.".to_owned());
-    }
-    let prefix = String::from_utf8_lossy(&prefix.stdout).trim().to_owned();
-    if prefix.is_empty() {
-        return Err("Homebrew returned an empty MayaFlux formula prefix.".to_owned());
-    }
-
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .ok_or_else(|| "Could not determine the logged-in user's home directory.".to_owned())?;
-    let path = user_zshenv_path(&home);
-    update_shell_environment(&path, &prefix)
-        .map_err(|error| format!("Failed to update {}: {error}", path.display()))
-}
-
-pub(crate) fn user_zshenv_path(home: &std::path::Path) -> PathBuf {
-    // Resolve ZDOTDIR through a zsh login shell so both environment and CLI
-    // setup edit the same startup file.
-    let zdotdir = Command::new("/bin/zsh")
-        .args(["-lc", "printf %s \"${ZDOTDIR:-}\""])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .unwrap_or_default();
-    resolve_zshenv_path(home, Some(&zdotdir))
-}
-
-fn resolve_zshenv_path(home: &std::path::Path, zdotdir: Option<&str>) -> PathBuf {
-    if let Some(directory) = zdotdir.filter(|value| !value.trim().is_empty()) {
-        let path = PathBuf::from(directory);
-        if path.is_dir() {
-            return path.join(".zshenv");
-        }
-    }
-    home.join(".zshenv")
-}
-
-fn update_shell_environment(path: &std::path::Path, brew_prefix: &str) -> std::io::Result<()> {
-    use std::io;
-
-    if let Ok(metadata) = fs::symlink_metadata(path) {
-        if metadata.file_type().is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "refusing to edit a symbolic link",
-            ));
-        }
-    }
-    let exists = path.exists();
-    let original = if exists {
-        fs::read_to_string(path)?
-    } else {
-        String::new()
-    };
-    let backup = PathBuf::from(format!("{}.weave-backup", path.display()));
-    if exists && !original.contains("# MayaFlux") {
-        fs::write(&backup, original.as_bytes())?;
-    }
-
-    let mut retained = Vec::new();
-    let mut skip_managed_source = false;
-    for line in original.lines() {
-        if line.contains("# MayaFlux") {
-            skip_managed_source = true;
-            continue;
-        }
-        if skip_managed_source && line.trim_start().starts_with("source ") {
-            skip_managed_source = false;
-            continue;
-        }
-        skip_managed_source = false;
-        if line.contains("MAYAFLUX_ROOT")
-            || line.contains("mayaflux_env.sh")
-            || line.contains("mayaflux") && line.contains("/env.sh")
-        {
-            continue;
-        }
-        retained.push(line);
-    }
-    while retained.last().is_some_and(|line| line.is_empty()) {
-        retained.pop();
-    }
-    let source = format!("{}/env.sh", brew_prefix.trim_end_matches('/'));
-    let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
-    let block = format!(
-        "# MayaFlux (installed via Homebrew)\nsource {}\n",
-        quote(&source)
-    );
-    let mut content = retained.join("\n");
-    if !content.is_empty() {
-        content.push_str("\n\n");
-    }
-    content.push_str(&block);
-    crate::filesystem::atomic_write(path, content.as_bytes())
 }

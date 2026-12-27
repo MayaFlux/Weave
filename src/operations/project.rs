@@ -469,7 +469,7 @@ fn read_shader_sources_from_root(
     root: &Path,
 ) -> Result<Vec<(PathBuf, Vec<u8>)>, ProjectCreationError> {
     crate::filesystem::no_links(root).map_err(ProjectCreationError)?;
-    let canonical_root = fs::canonicalize(&root).map_err(|error| {
+    let canonical_root = fs::canonicalize(root).map_err(|error| {
         ProjectCreationError(format!(
             "MayaFlux shader sources were not found at {}: {error}",
             root.display()

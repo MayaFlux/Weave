@@ -25,43 +25,42 @@ pub(super) fn version(value: &str, label: &str) -> Result<[u64; 3], ModuleAddErr
 
 /// Finds MayaFlux through the override or the platform's installation roots.
 pub(super) fn installed_version() -> Result<(String, [u64; 3]), ModuleAddError> {
-    let roots: Vec<PathBuf> = if let Some(root) =
-        std::env::var_os("MAYAFLUX_ROOT").filter(|value| !value.is_empty())
-    {
-        vec![PathBuf::from(root)]
-    } else {
-        #[cfg(target_os = "macos")]
-        let roots = {
-            let mut result = Vec::new();
-            let paths = std::env::var_os("PATH").unwrap_or_default();
-            let mut brews: Vec<_> = std::env::split_paths(&paths)
-                .map(|path| path.join("brew"))
-                .collect();
-            if let Ok(entries) = fs::read_dir("/opt") {
-                brews.extend(entries.flatten().map(|entry| entry.path().join("bin/brew")));
-            }
-            brews.retain(|path| path.is_file() && !path.starts_with("/usr/local"));
-            brews.sort();
-            brews.dedup();
-            for brew in brews {
-                for formula in ["mayaflux", "mayaflux-dev"] {
-                    if let Ok(output) = Command::new(&brew).args(["--prefix", formula]).output() {
-                        if output.status.success() {
+    let roots: Vec<PathBuf> =
+        if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|value| !value.is_empty()) {
+            vec![PathBuf::from(root)]
+        } else {
+            #[cfg(target_os = "macos")]
+            let roots = {
+                let mut result = Vec::new();
+                let paths = std::env::var_os("PATH").unwrap_or_default();
+                let mut brews: Vec<_> = std::env::split_paths(&paths)
+                    .map(|path| path.join("brew"))
+                    .collect();
+                if let Ok(entries) = fs::read_dir("/opt") {
+                    brews.extend(entries.flatten().map(|entry| entry.path().join("bin/brew")));
+                }
+                brews.retain(|path| path.is_file() && !path.starts_with("/usr/local"));
+                brews.sort();
+                brews.dedup();
+                for brew in brews {
+                    for formula in ["mayaflux", "mayaflux-dev"] {
+                        if let Ok(output) = Command::new(&brew).args(["--prefix", formula]).output()
+                            && output.status.success()
+                        {
                             result.push(PathBuf::from(
                                 String::from_utf8_lossy(&output.stdout).trim(),
                             ));
                         }
                     }
                 }
-            }
-            result
+                result
+            };
+            #[cfg(target_os = "linux")]
+            let roots = vec![PathBuf::from("/usr/local"), PathBuf::from("/usr")];
+            #[cfg(target_os = "windows")]
+            let roots = vec![PathBuf::from(r"C:\MayaFlux")];
+            roots
         };
-        #[cfg(target_os = "linux")]
-        let roots = vec![PathBuf::from("/usr/local"), PathBuf::from("/usr")];
-        #[cfg(target_os = "windows")]
-        let roots = vec![PathBuf::from(r"C:\MayaFlux")];
-        roots
-    };
     let mut checked = Vec::new();
     for root in roots {
         for library in ["lib", "lib64"] {

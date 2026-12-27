@@ -84,12 +84,11 @@ impl CheckState {
         if crate::filesystem::no_links(path).is_err() {
             return;
         }
-        if let Some(parent) = path.parent() {
-            if fs::create_dir_all(parent).is_ok() {
-                if let Ok(bytes) = serde_json::to_vec(self) {
-                    let _ = crate::filesystem::atomic_write(path, &bytes);
-                }
-            }
+        if let Some(parent) = path.parent()
+            && fs::create_dir_all(parent).is_ok()
+            && let Ok(bytes) = serde_json::to_vec(self)
+        {
+            let _ = crate::filesystem::atomic_write(path, &bytes);
         }
     }
 }
@@ -164,14 +163,13 @@ pub(crate) fn check_with(
     fetch: impl FnOnce() -> Option<Value>,
 ) -> Option<ReleaseNotice> {
     let mut state = CheckState::load(path);
-    if state.should_check(now) {
-        if let Some(metadata) = fetch() {
-            if let Some(version) = stable_version(&metadata) {
-                state.latest_version = version.to_owned();
-                state.last_check = now;
-                state.save(path);
-            }
-        }
+    if state.should_check(now)
+        && let Some(metadata) = fetch()
+        && let Some(version) = stable_version(&metadata)
+    {
+        state.latest_version = version.to_owned();
+        state.last_check = now;
+        state.save(path);
     }
     state.notice(current)
 }

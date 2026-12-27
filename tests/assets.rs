@@ -187,7 +187,9 @@ fn rejects_traversal_and_missing_license_notice() {
 #[test]
 fn accepts_a_license_page_in_place_of_a_notice_file() {
     let template = r#"{"schema_version":1,"assets":[{"id":"plate","description":"A plate","source":{"kind":"url","url":"https://example.org/plate.jpg"},"files":[{"to":"textures/plate.jpg","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size_bytes":1}],"license":LICENSE}]}"#;
-    let parse = |license: &str| parse_asset_list(&template.replace("LICENSE", license), AssetContext::Shipped);
+    let parse = |license: &str| {
+        parse_asset_list(&template.replace("LICENSE", license), AssetContext::Shipped)
+    };
     let page = parse(r#"{"spdx":"CC0-1.0","url":"https://example.org/licence"}"#).unwrap();
     assert_eq!(
         page[0].license.as_ref().unwrap().url.as_deref(),
@@ -197,7 +199,12 @@ fn accepts_a_license_page_in_place_of_a_notice_file() {
     assert!(parse(r#"{"spdx":"CC0-1.0"}"#).is_err());
     assert!(parse(r#"{"spdx":"CC0-1.0","url":"http://example.org/licence"}"#).is_err());
     assert!(parse(r#"{"spdx":"CC0-1.0","url":"https://user:pass@example.org/licence"}"#).is_err());
-    assert!(parse(r#"{"spdx":"CC0-1.0","notice":"textures/LICENSE","url":"https://example.org/licence"}"#).is_err());
+    assert!(
+        parse(
+            r#"{"spdx":"CC0-1.0","notice":"textures/LICENSE","url":"https://example.org/licence"}"#
+        )
+        .is_err()
+    );
 }
 
 #[test]

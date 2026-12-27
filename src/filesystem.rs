@@ -58,11 +58,11 @@ fn atomic_write_with(
                     let _ = fs::remove_file(&candidate);
                     return Err(error);
                 }
-                if let Some(metadata) = &existing {
-                    if let Err(error) = fs::set_permissions(&candidate, metadata.permissions()) {
-                        let _ = fs::remove_file(&candidate);
-                        return Err(error);
-                    }
+                if let Some(metadata) = &existing
+                    && let Err(error) = fs::set_permissions(&candidate, metadata.permissions())
+                {
+                    let _ = fs::remove_file(&candidate);
+                    return Err(error);
                 }
                 temporary = Some(candidate);
                 break;

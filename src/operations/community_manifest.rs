@@ -1029,9 +1029,9 @@ mod tests {
             assert!(parse_manifest(source, "sample_module").is_err(), "{source}");
         }
 
+        let (open, close) = ("[".repeat(64), "]".repeat(64));
         let nested = format!(
-            "{{\"name\":\"sample_module\",\"min_version\":\"0.5.0\",\"description\":{}}}",
-            format!("{}null{}", "[".repeat(64), "]".repeat(64))
+            "{{\"name\":\"sample_module\",\"min_version\":\"0.5.0\",\"description\":{open}null{close}}}"
         );
         assert!(parse_manifest(&nested, "sample_module").is_err());
 
