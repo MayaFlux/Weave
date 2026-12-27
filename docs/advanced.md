@@ -79,7 +79,7 @@ xcode-select --install
 brew install mayaflux/mayaflux/mayaflux
 ```
 
-If Homebrew refuses an untrusted formula, run `brew trust --formula mayaflux/mayaflux/stb` and install again. The formula brings in CMake, Ninja, LLVM, FFmpeg and Vulkan.
+The formula brings in CMake, Ninja, LLVM, FFmpeg and Vulkan.
 
 Arch:
 

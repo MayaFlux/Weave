@@ -17,7 +17,7 @@ In the log, a new attempt starts with `=== Weave`, each step with `Stage:`, and 
 | Stage | What Weave runs | Check by hand |
 | --- | --- | --- |
 | System check | Apple Command Line Tools, then Homebrew at `/opt/*/bin/brew`. Without Homebrew it downloads `Homebrew.pkg`, verifies it and opens Apple's Installer | `xcode-select -p`, `pkgutil --check-signature`, `ls /opt/*/bin/brew` |
-| Install MayaFlux | `brew install mayaflux/mayaflux/mayaflux` or `mayaflux-dev` (`reinstall` for a stale development build). If Homebrew refuses the untrusted `stb` formula, `brew trust --formula mayaflux/mayaflux/stb` and again. The other edition is uninstalled only with `--replace-conflict` | `brew list --versions mayaflux mayaflux-dev`, `brew doctor`, the formula output in the log |
+| Install MayaFlux | `brew install mayaflux/mayaflux/mayaflux` or `mayaflux-dev` (`reinstall` for a stale development build). The other edition is uninstalled only with `--replace-conflict` | `brew list --versions mayaflux mayaflux-dev`, `brew doctor`, the formula output in the log |
 | Environment | A managed block in `.zshenv` that sources `$(brew --prefix <formula>)/env.sh` | See macOS below |
 
 ### Linux
