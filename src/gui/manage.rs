@@ -9,6 +9,7 @@ use super::state::OperationKind;
 use super::view::publish_result;
 use crate::operations::assets;
 use crate::operations::community_modules;
+use crate::operations::project_docs::fetch_project_docs;
 use crate::operations::project_options::ShaderConflictPolicy;
 use crate::operations::project_refresh::{self, Difference};
 use crate::{AppScreen, MainWindow, RefreshChoice, ResultKind, RetryKind};
@@ -22,6 +23,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, browser:
     register_modules(window, controller);
     register_options(window, controller);
     register_project_assets(window, controller, browser);
+    register_docs(window, controller);
     register_refresh(window, controller);
     register_processes(window, controller);
     register_conflicts(window, controller);
@@ -37,7 +39,13 @@ fn register_selection(window: &MainWindow, controller: &GuiController, browser: 
             }
 
             if let Some(project) = rfd::FileDialog::new().pick_folder() {
-                picker.select_project(project.clone());
+                let project = match picker.select_project(&project) {
+                    Ok(project) => project,
+                    Err(error) => {
+                        publish_result(window, ResultKind::Error, "Could not open project", error);
+                        return;
+                    }
+                };
 
                 window.set_refresh_dialog_open(false);
                 window.set_managed_project_path(project.display().to_string().into());
@@ -211,6 +219,52 @@ fn register_project_assets(window: &MainWindow, controller: &GuiController, brow
     });
 }
 
+fn register_docs(window: &MainWindow, controller: &GuiController) {
+    let controller = controller.clone();
+    window.on_fetch_project_docs(move || {
+        controller.with_window(|window| {
+            let Some(project) = controller.selected_project() else {
+                return;
+            };
+            let Some(ticket) = controller.begin(OperationKind::FetchDocs) else {
+                return;
+            };
+            publish_result(
+                window,
+                ResultKind::Success,
+                "Fetching MayaFlux docs",
+                "Copying installed guides and downloading the website Markdown.".to_owned(),
+            );
+            window.set_result_busy(true);
+
+            let worker = controller.clone();
+            std::thread::spawn(move || {
+                let (kind, title, message) = match fetch_project_docs(&project) {
+                    Ok(report) if report.complete() => (
+                        ResultKind::Success,
+                        "MayaFlux docs refreshed",
+                        report.message(),
+                    ),
+                    Ok(report) if report.has_updates() => (
+                        ResultKind::Warning,
+                        "MayaFlux docs partially refreshed",
+                        report.message(),
+                    ),
+                    Ok(report) => (
+                        ResultKind::Error,
+                        "Could not fetch MayaFlux docs",
+                        report.message(),
+                    ),
+                    Err(error) => (ResultKind::Error, "Could not fetch MayaFlux docs", error),
+                };
+                worker.complete(ticket.id, move |window| {
+                    publish_result(window, kind, title, message);
+                });
+            });
+        });
+    });
+}
+
 fn register_refresh(window: &MainWindow, controller: &GuiController) {
     let refresh = controller.clone();
     window.on_preview_project_refresh(move || {
@@ -231,10 +285,22 @@ fn register_refresh(window: &MainWindow, controller: &GuiController) {
                 worker.complete(ticket.id, move |window| match result {
                     Ok(preview) if preview.files.is_empty() => publish_result(
                         window,
-                        ResultKind::Success,
-                        "Project files are current",
-                        "All refreshable files already match the current Weave templates."
-                            .to_owned(),
+                        if preview.notices.is_empty() {
+                            ResultKind::Success
+                        } else {
+                            ResultKind::Warning
+                        },
+                        if preview.notices.is_empty() {
+                            "Project files are current"
+                        } else {
+                            "Project files checked"
+                        },
+                        if preview.notices.is_empty() {
+                            "All refreshable files already match the current Weave templates."
+                                .to_owned()
+                        } else {
+                            preview.notices.join("\n")
+                        },
                     ),
                     Ok(preview) => {
                         let choices = preview
@@ -245,12 +311,14 @@ fn register_refresh(window: &MainWindow, controller: &GuiController) {
                                 status: match file.difference {
                                     Difference::Missing => "missing",
                                     Difference::Changed => "will replace",
+                                    Difference::Removed => "will remove",
                                 }
                                 .into(),
                                 selected: true,
                             })
                             .collect::<Vec<_>>();
 
+                        window.set_refresh_notices(preview.notices.join("\n").into());
                         presentation.store_refresh_preview(preview);
                         window.set_refresh_files(
                             std::rc::Rc::new(slint::VecModel::from(choices)).into(),

@@ -5,7 +5,6 @@
       "label": "Configure",
       "type": "cmake",
       "command": "configure",
-      "preset": "release",
       "group": "build",
       "problemMatcher": []
     },
@@ -13,7 +12,6 @@
       "label": "Build",
       "type": "cmake",
       "command": "build",
-      "preset": "release",
       "group": {
         "kind": "build",
         "isDefault": true
@@ -25,7 +23,6 @@
       "label": "Clean",
       "type": "cmake",
       "command": "clean",
-      "preset": "release",
       "group": "build",
       "problemMatcher": []
     },

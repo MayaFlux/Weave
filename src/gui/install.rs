@@ -28,6 +28,16 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
         }
     });
 
+    window.on_open_log(|| {
+        std::thread::spawn(|| {
+            let opened = crate::paths::install_log(&crate::paths::process_env)
+                .and_then(|path| crate::platform::open_text_file(&path));
+            if let Err(error) = opened {
+                eprintln!("[Weave WARNING] {error}");
+            }
+        });
+    });
+
     let weak_window_for_install = window.as_weak();
     let install_controller = controller.clone();
     window.on_install_mayaflux(move |channel| {
@@ -36,6 +46,16 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
         };
 
         let replace_conflict = window.get_install_replace_confirmed();
+        if !window.get_busy()
+            && ask_before_apple_tools(&window, &channel, replace_conflict, apple_tools_missing())
+        {
+            // The person may answer by leaving, so the CLI is set up meanwhile.
+            // An install that starts right away does it itself, first.
+            if window.get_install_cli_access() {
+                std::thread::spawn(crate::operations::cli_access::install);
+            }
+            return;
+        }
         start_mayaflux_install(
             &install_controller,
             &window,
@@ -63,12 +83,54 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
             window.set_password_dialog_open(true);
         }
         #[cfg(not(target_os = "linux"))]
+        {
+            let channel = window.get_install_channel().to_string();
+            let replace_conflict = window.get_install_retry_replace_confirmed();
+            if ask_before_apple_tools(&window, &channel, replace_conflict, apple_tools_missing()) {
+                return;
+            }
+            start_mayaflux_install(&retry_controller, &window, channel, replace_conflict);
+        }
+    });
+
+    let weak_window_for_tools = window.as_weak();
+    let tools_controller = controller.clone();
+    window.on_confirm_apple_tools(move || {
+        let Some(window) = weak_window_for_tools.upgrade() else {
+            return;
+        };
+        window.set_tools_confirmation_open(false);
         start_mayaflux_install(
-            &retry_controller,
+            &tools_controller,
             &window,
-            window.get_install_channel().to_string(),
-            window.get_install_retry_replace_confirmed(),
+            window.get_pending_install_channel().to_string(),
+            window.get_install_replace_confirmed(),
         );
+    });
+
+    let weak_window_for_tools_cancel = window.as_weak();
+    window.on_cancel_apple_tools(move || {
+        let Some(window) = weak_window_for_tools_cancel.upgrade() else {
+            return;
+        };
+        window.set_tools_confirmation_open(false);
+        window.set_install_replace_confirmed(false);
+        let message = if window.get_install_cli_access() {
+            "MayaFlux was not installed. The Weave command line was already set up."
+        } else {
+            "Nothing was installed or changed."
+        };
+        publish_result(
+            &window,
+            ResultKind::Warning,
+            "Installation cancelled",
+            message.to_owned(),
+        );
+    });
+
+    #[cfg(target_os = "macos")]
+    window.on_show_apple_installer(|| {
+        std::thread::spawn(crate::platform::macos::developer_tools::show_installer);
     });
 
     #[cfg(target_os = "linux")]
@@ -80,13 +142,23 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
                     return;
                 };
 
+                let cli = window.get_install_cli_access();
                 let channel = channel.to_string();
                 window.set_install_password("".into());
                 window.set_install_replace_confirmed(false);
 
                 let worker = prepare_controller.clone();
                 std::thread::spawn(move || {
-                    let result = install::check_mayaflux_conflict(&channel);
+                    let result = check_after_cli_setup(
+                        cli,
+                        || {
+                            let _ = crate::operations::cli_access::install();
+                        },
+                        || {
+                            install::check_mayaflux_conflict(&channel)
+                                .map_err(|error| record_failed_check(&channel, error))
+                        },
+                    );
                     worker.complete(ticket.id, move |window| match result {
                         Ok(Some(installed_package)) => {
                             show_install_conflict(window, &channel, &installed_package);
@@ -96,7 +168,7 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
                             window,
                             ResultKind::Error,
                             "Could not check MayaFlux packages",
-                            error.to_string(),
+                            error,
                         ),
                     });
                 });
@@ -141,6 +213,55 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController) {
     });
 }
 
+/// Linux asks for a password after a package check; the CLI comes before both.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(super) fn check_after_cli_setup<T>(
+    wanted: bool,
+    set_up: impl FnOnce(),
+    check: impl FnOnce() -> T,
+) -> T {
+    if wanted {
+        set_up();
+    }
+    check()
+}
+
+/// A check that fails before the password prompt is still a failed install.
+#[cfg(target_os = "linux")]
+fn record_failed_check(channel: &str, error: install::InstallError) -> String {
+    let (record, log_path, weave) =
+        install::open_log(channel, |line| eprintln!("[Weave WARNING] {line}"));
+    install::attempt::run(&record, &log_path, &weave, None, || Err(error), &|_| {})
+        .unwrap_or_else(|error| error.to_string())
+}
+
+fn apple_tools_missing() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::developer_tools::missing()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Explains Apple's installer and asks before it is opened.
+pub(super) fn ask_before_apple_tools(
+    window: &MainWindow,
+    channel: &str,
+    replace_conflict: bool,
+    tools_missing: bool,
+) -> bool {
+    if !tools_missing {
+        return false;
+    }
+    window.set_pending_install_channel(channel.into());
+    window.set_install_replace_confirmed(replace_conflict);
+    window.set_tools_confirmation_open(true);
+    true
+}
+
 /// Starts installation after required credentials and choices are available.
 fn start_mayaflux_install(
     controller: &GuiController,
@@ -178,6 +299,7 @@ fn start_mayaflux_install(
     let install_cli_access = window.get_install_cli_access();
     window.set_result_open(false);
     window.set_install_failed(false);
+    window.set_install_report("".into());
     window.set_install_selected_page(0);
     window.set_install_active_page(0);
     let mut initial = Progress::new(Platform::current());
@@ -190,43 +312,45 @@ fn start_mayaflux_install(
     std::thread::spawn(move || {
         let log_controller = worker.clone();
         let log_progress = progress.clone();
-        let result = install::install_with_events(
-            &channel,
-            replace_conflict,
-            if password.is_empty() {
-                None
-            } else {
-                Some(&password)
+        let (record, log_path, weave) = install::open_log(&channel, |line| {
+            let progress = log_progress.clone();
+            let line = line.to_owned();
+            log_controller.post(ticket.id, move |window| {
+                let mut progress = progress.lock().unwrap();
+                progress.receive(Event::Output(line));
+                sync_install_progress(window, &progress);
+            });
+        });
+        let show = |event: Event| {
+            let progress = log_progress.clone();
+            log_controller.post(ticket.id, move |window| {
+                let mut progress = progress.lock().unwrap();
+                progress.receive(event);
+                sync_install_progress(window, &progress);
+            });
+        };
+        let setup: &dyn Fn() -> Result<_, _> = &crate::operations::cli_access::install;
+        let result = install::attempt::run(
+            &record,
+            &log_path,
+            &weave,
+            install_cli_access.then_some(setup),
+            || {
+                install::install_with_events(
+                    &channel,
+                    replace_conflict,
+                    (!password.is_empty()).then_some(password.as_str()),
+                    |event| {
+                        record.event(&event);
+                        show(event);
+                    },
+                )
             },
-            move |event| {
-                let progress = log_progress.clone();
-                log_controller.post(ticket.id, move |window| {
-                    let mut progress = progress.lock().unwrap();
-                    progress.receive(event);
-                    sync_install_progress(window, &progress);
-                });
-            },
+            &|line| show(Event::Output(line.to_owned())),
         );
         unsafe {
             password.as_mut_vec().fill(0);
         }
-        let result = result.map(|message| {
-            if !install_cli_access {
-                return message;
-            }
-            let cli_message = match crate::operations::cli_access::install() {
-                Ok(message) => message,
-                Err(error) => format!("Weave CLI setup needs attention: {error}"),
-            };
-            let log_progress = progress.clone();
-            let line = cli_message.clone();
-            worker.post(ticket.id, move |window| {
-                let mut progress = log_progress.lock().unwrap();
-                progress.receive(Event::Output(line));
-                sync_install_progress(window, &progress);
-            });
-            format!("{message}\n\n{cli_message}")
-        });
         match result {
             Err(install::InstallError::Conflict { installed_formula }) => {
                 worker.complete(ticket.id, move |window| {
@@ -241,18 +365,23 @@ fn start_mayaflux_install(
                 });
             }
             result => {
-                let failed = result.is_err();
+                // Read here, off the window thread.
+                let report = result
+                    .is_err()
+                    .then(|| crate::operations::assist::report(&crate::paths::process_env, &weave));
                 worker.complete(ticket.id, move |window| {
                     window.set_install_password("".into());
-                    if !failed {
+                    if result.is_ok() {
                         window.set_install_retry_replace_confirmed(false);
                         window.set_screen(AppScreen::Landing);
                     }
                     let mut progress = progress.lock().unwrap();
-                    progress.finish(result.map_err(|error| error.to_string()));
-                    window.set_install_failed(failed);
-                    sync_install_progress(window, &progress);
-                    window.set_install_selected_page(progress.active as i32);
+                    show_install_outcome(
+                        window,
+                        &mut progress,
+                        result.map_err(|error| error.to_string()),
+                        || report.unwrap_or_default(),
+                    );
                 });
             }
         }
@@ -260,6 +389,22 @@ fn start_mayaflux_install(
 }
 
 /// Updates visible steps while preserving the page the user selected.
+/// Shows how an install ended. A failure also prepares the report to copy.
+pub(super) fn show_install_outcome(
+    window: &MainWindow,
+    progress: &mut Progress,
+    result: Result<String, String>,
+    report: impl FnOnce() -> String,
+) {
+    let failed = result.is_err();
+    let report = if failed { report() } else { String::new() };
+    progress.finish(result);
+    window.set_install_report(report.into());
+    window.set_install_failed(failed);
+    sync_install_progress(window, progress);
+    window.set_install_selected_page(progress.active as i32);
+}
+
 pub(super) fn sync_install_progress(window: &MainWindow, progress: &Progress) {
     let previous = window.get_install_active_page();
     let follow = window.get_install_selected_page() == previous;
@@ -294,6 +439,7 @@ pub(super) fn sync_install_progress(window: &MainWindow, progress: &Progress) {
     }
     window.set_install_summary(progress.summary.clone().into());
     window.set_install_fraction(progress.fraction.unwrap_or(-1.0));
+    window.set_install_waiting_external(progress.external_installer);
     let advisories: Vec<_> = progress
         .advisories
         .iter()

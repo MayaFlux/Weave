@@ -3,6 +3,7 @@ import { Palette, VerticalBox } from "std-widgets.slint";
 import { WeaveTheme } from "./theme.slint";
 import { AppScreen, ResultKind, RetryKind } from "./types.slint";
 
+import { AssetPickerPanel } from "./components/asset_picker.slint";
 import { AppHeader } from "./components/app_header.slint";
 import { UpdateBanner } from "./components/update_banner.slint";
 import { ConfirmationDialog } from "./dialogs/confirmation_dialog.slint";
@@ -42,6 +43,12 @@ export component MainWindow inherits Window {
     in-out property <bool> with_lila: false;
     in-out property <bool> with_vscode: true;
     in-out property <bool> copy_shader_sources: false;
+    in-out property <bool> fetch_docs: false;
+    in-out property <string> example_folder: "";
+    in-out property <string> example_summary: "";
+    in-out property <int> example_count: 0;
+    in-out property <bool> example_has_assets: false;
+    in-out property <bool> fetch_listed_assets: true;
 
     // Community module creation
     in-out property <string> module_name: "";
@@ -62,6 +69,7 @@ export component MainWindow inherits Window {
     in-out property <bool> add_lila_option: false;
     in-out property <bool> add_shader_sources_option: false;
     in-out property <string> asset_manifest_path: "";
+    in-out property <bool> asset_browser_open: false;
 
     // Manage dialogs
     in-out property <bool> shader_conflict_open: false;
@@ -69,6 +77,7 @@ export component MainWindow inherits Window {
     in-out property <bool> refresh_dialog_open: false;
     /// Preview entries retain the user's file selection until refresh is applied.
     in-out property <[RefreshChoice]> refresh_files;
+    in-out property <string> refresh_notices;
 
     // Run & Report inputs
     in-out property <bool> run_report_dialog_open: false;
@@ -100,6 +109,9 @@ export component MainWindow inherits Window {
 
     // Install dialogs and progress
     in-out property <bool> password_dialog_open: false;
+    in-out property <bool> tools_confirmation_open: false;
+    in-out property <bool> vscode_missing_open: false;
+    in-out property <bool> install_waiting_external: false;
     in-out property <bool> conflict_confirmation_open: false;
     in-out property <string> conflict_confirmation_title: "";
     in-out property <string> conflict_confirmation_message: "";
@@ -113,6 +125,12 @@ export component MainWindow inherits Window {
     in-out property <int> install_selected_page: 0;
     in-out property <bool> install_failed: false;
     in-out property <string> install_summary;
+    in-out property <string> install_report;
+    callback open_log();
+    public function copy_report() {
+        report_clipboard.select-all();
+        report_clipboard.copy();
+    }
     in-out property <float> install_fraction: -1;
     in-out property <[InstallationAdvisory]> install_advisories;
 
@@ -128,6 +146,8 @@ export component MainWindow inherits Window {
 
     // Project creation actions
     callback choose_destination();
+    callback choose_example_folder();
+    callback clear_example_folder();
     callback create_project();
     callback load_create_assets();
     callback create_community_module();
@@ -140,6 +160,7 @@ export component MainWindow inherits Window {
     callback load_asset_manifest();
     callback asset_manifest_edited();
     callback fetch_project_assets(bool);
+    callback fetch_project_docs();
     callback validate_project();
     callback run_report();
     callback preview_project_refresh();
@@ -163,6 +184,12 @@ export component MainWindow inherits Window {
     callback confirm_install_replacement();
     callback cancel_install_replacement();
     callback retry_install();
+    callback confirm_apple_tools();
+    callback cancel_apple_tools();
+    callback show_apple_installer();
+    callback setup_vscode();
+    callback open_vscode_download();
+    callback dismiss_vscode_missing();
     callback open_driver_download(string);
 
     Rectangle {
@@ -218,7 +245,7 @@ export component MainWindow inherits Window {
                 }
             }
 
-            if root.screen == AppScreen.create-project: CreateProjectScreen {
+            if root.screen == AppScreen.create-project && !root.asset_browser_open: CreateProjectScreen {
                 busy: root.busy;
                 project_name <=> root.project_name;
                 project_name_error <=> root.project_name_error;
@@ -227,14 +254,22 @@ export component MainWindow inherits Window {
                 with_lila <=> root.with_lila;
                 with_vscode <=> root.with_vscode;
                 copy_shader_sources <=> root.copy_shader_sources;
+                fetch_docs <=> root.fetch_docs;
+                example_folder <=> root.example_folder;
+                example_summary <=> root.example_summary;
+                example_count <=> root.example_count;
+                example_has_assets <=> root.example_has_assets;
+                fetch_listed_assets <=> root.fetch_listed_assets;
 
                 back => { root.screen = AppScreen.projects; }
                 choose_destination => { root.choose_destination(); }
+                choose_example_folder => { root.choose_example_folder(); }
+                clear_example_folder => { root.clear_example_folder(); }
                 create_project => { root.create_project(); }
-                reload_assets => { root.load_create_assets(); }
+                browse_assets => { root.asset_browser_open = true; }
             }
 
-            if root.screen == AppScreen.manage-project: ManageProjectScreen {
+            if root.screen == AppScreen.manage-project && !root.asset_browser_open: ManageProjectScreen {
                 project_path <=> root.managed_project_path;
                 module_names <=> root.module_names;
                 busy: root.busy;
@@ -244,18 +279,29 @@ export component MainWindow inherits Window {
                 can_copy_shader_sources: root.can_copy_shader_sources;
                 add_lila <=> root.add_lila_option;
                 add_shader_sources <=> root.add_shader_sources_option;
-                asset_manifest_path <=> root.asset_manifest_path;
 
                 back => { root.screen = AppScreen.projects; }
                 add_community_modules => { root.add_community_modules(); }
                 apply_options => { root.apply_project_options(); }
-                choose_asset_manifest => { root.choose_asset_manifest(); }
-                load_asset_manifest => { root.load_asset_manifest(); }
-                asset_manifest_edited => { root.asset_manifest_edited(); }
-                fetch_project_assets(all) => { root.fetch_project_assets(all); }
+                browse_assets => { root.asset_browser_open = true; }
+                fetch_project_docs => { root.fetch_project_docs(); }
                 validate_project => { root.validate_project(); }
                 run_report => { root.run_report_dialog_open = true; }
                 refresh_project => { root.preview_project_refresh(); }
+                setup_vscode => { root.setup_vscode(); }
+            }
+
+            if root.asset_browser_open: AssetPickerPanel {
+                managing_project: root.screen == AppScreen.manage-project;
+                manifest_path <=> root.asset_manifest_path;
+                busy: root.busy;
+
+                back => { root.asset_browser_open = false; }
+                reload_assets => { root.load_create_assets(); }
+                choose_manifest => { root.choose_asset_manifest(); }
+                load_manifest => { root.load_asset_manifest(); }
+                manifest_edited => { root.asset_manifest_edited(); }
+                download(all) => { root.fetch_project_assets(all); }
             }
 
             if root.screen == AppScreen.install: InstallMayaFluxScreen {
@@ -294,7 +340,17 @@ export component MainWindow inherits Window {
         }
 
         // Dialogs are layered above whichever screen is active.
+        // Slint reaches the clipboard through a text field, so the report has one.
+        report_clipboard := TextInput {
+            width: 0px;
+            height: 0px;
+            read-only: true;
+            single-line: false;
+            text: root.install_report;
+        }
         if root.install_progress_open: InstallDialog {
+            copy_report => { root.copy_report(); }
+            open_log => { root.open_log(); }
             steps: root.install_progress_steps;
             active: root.install_active_page;
             selected <=> root.install_selected_page;
@@ -303,6 +359,8 @@ export component MainWindow inherits Window {
             channel: root.install_channel;
             summary: root.install_summary;
             fraction: root.install_fraction;
+            waiting_external: root.install_waiting_external;
+            show_external_installer => { root.show_apple_installer(); }
             advisories: root.install_advisories;
 
             open_driver_download(url) => { root.open_driver_download(url); }
@@ -350,6 +408,7 @@ export component MainWindow inherits Window {
 
         if root.refresh_dialog_open: RefreshProjectDialog {
             files: root.refresh_files;
+            notices: root.refresh_notices;
 
             toggle_file(index) => { root.toggle_refresh_file(index); }
             cancel => { root.refresh_dialog_open = false; }
@@ -364,6 +423,23 @@ export component MainWindow inherits Window {
             cancel => { root.cancel_install_replacement(); }
         }
 
+        if root.tools_confirmation_open: ConfirmationDialog {
+            eyebrow: "NEEDED FIRST";
+            title: "Install Apple's Command Line Tools?";
+            message: "MayaFlux needs them to build projects, and this Mac does not have them yet. Apple's own installer will open in a separate window and download them from Apple, which can take a while. Click Install in that window. Weave waits for it and then carries on.";
+            confirm_label: "Open Apple's Installer";
+            confirm => { root.confirm_apple_tools(); }
+            cancel => { root.cancel_apple_tools(); }
+        }
+        if root.vscode_missing_open: ConfirmationDialog {
+            eyebrow: "VS CODE NOT FOUND";
+            title: "Install VS Code first";
+            message: "Your project files are in place. Install VS Code, then open the project in Manage Project and choose VS Code Setup to add the C/C++ and CMake Tools extensions.";
+            confirm_label: "Open download page";
+            cancel_label: "Close";
+            confirm => { root.open_vscode_download(); }
+            cancel => { root.dismiss_vscode_missing(); }
+        }
         if root.shader_conflict_open: ShaderConflictDialog {
             files: root.shader_conflict_files;
 

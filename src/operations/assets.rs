@@ -105,7 +105,12 @@ pub struct AssetFile {
 #[serde(deny_unknown_fields)]
 pub struct AssetLicense {
     pub spdx: String,
-    pub notice: String,
+    /// Destination of a licence file that is one of the asset's files.
+    #[serde(default)]
+    pub notice: Option<String>,
+    /// HTTPS page that states the licence, for a source that ships no licence file.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -310,11 +315,21 @@ fn validate_assets(assets: &[Asset], context: AssetContext) -> Result<(), AssetE
             if license.spdx.is_empty() || has_control(&license.spdx) {
                 return Err(fail(format!("{name}: invalid SPDX license")));
             }
-            valid_path(&license.notice)?;
-            if !asset.files.iter().any(|file| file.to == license.notice) {
+            if license.notice.is_none() && license.url.is_none() {
                 return Err(fail(format!(
-                    "{name}: license notice is not one of the files"
+                    "{name}: license needs a notice among the files or a url"
                 )));
+            }
+            if let Some(url) = &license.url {
+                valid_https(url, false)?;
+            }
+            if let Some(notice) = &license.notice {
+                valid_path(notice)?;
+                if !asset.files.iter().any(|file| &file.to == notice) {
+                    return Err(fail(format!(
+                        "{name}: license notice is not one of the files"
+                    )));
+                }
             }
         }
     }
@@ -364,7 +379,7 @@ fn valid_https(value: &str, fragment: bool) -> Result<(), AssetError> {
     }
     Ok(())
 }
-fn valid_path(value: &str) -> Result<(), AssetError> {
+pub(super) fn valid_path(value: &str) -> Result<(), AssetError> {
     if value.is_empty()
         || value
             .split('/')
@@ -392,33 +407,34 @@ fn valid_path(value: &str) -> Result<(), AssetError> {
 
 /// Locates the manifest shipped by the selected MayaFlux installation.
 pub fn installed_asset_list_path() -> Result<PathBuf, AssetError> {
-    let roots =
-        if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
-            vec![PathBuf::from(root)]
-        } else {
-            #[cfg(target_os = "linux")]
-            let roots = vec![PathBuf::from("/usr/local"), PathBuf::from("/usr")];
-            #[cfg(target_os = "windows")]
-            let roots = vec![PathBuf::from(r"C:\MayaFlux")];
-            #[cfg(target_os = "macos")]
-            let roots = crate::platform::macos::mayaflux_prefixes();
-            roots
+    const MANIFEST: &str = "assets/assets.json";
+    let prefixes = crate::platform::mayaflux_prefixes();
+    for prefix in &prefixes {
+        let root = match crate::platform::mayaflux_data_root(prefix) {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(fail(format!(
+                    "Could not resolve MayaFlux data from {}: {error}",
+                    prefix.display()
+                )));
+            }
         };
-    let checked = roots
-        .iter()
-        .map(|root| root.join("share/MayaFlux/assets/assets.json"))
-        .collect::<Vec<_>>();
-    for path in &checked {
-        crate::filesystem::no_links(path).map_err(fail)?;
+        let path = root.join(MANIFEST);
+        crate::filesystem::no_links(&path).map_err(fail)?;
         if path.is_file() {
-            return Ok(path.clone());
+            return Ok(path);
         }
     }
     Err(fail(format!(
         "MayaFlux assets.json was not found. Install a MayaFlux release with assets or set MAYAFLUX_ROOT. Checked: {}",
-        checked
+        prefixes
             .iter()
-            .map(|path| path.display().to_string())
+            .map(|prefix| prefix
+                .join("share/MayaFlux")
+                .join(MANIFEST)
+                .display()
+                .to_string())
             .collect::<Vec<_>>()
             .join(", ")
     )))

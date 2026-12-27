@@ -44,6 +44,8 @@ impl Stage {
 pub enum Event {
     Step(Stage, String),
     Transfer(Option<f32>),
+    /// Weave is waiting on a window that belongs to the operating system.
+    ExternalInstaller(bool),
     Output(String),
     Advisory(Advisory),
 }
@@ -70,6 +72,10 @@ impl Event {
                 "@weave-progress:{}",
                 serde_json::json!({"advisory": notice})
             )),
+            Self::ExternalInstaller(waiting) => Some(format!(
+                "@weave-progress:{}",
+                serde_json::json!({"external_installer": waiting})
+            )),
             Self::Output(_) => None,
         }
     }
@@ -90,6 +96,9 @@ impl Event {
                 let fraction = transfer.as_f64()?;
                 return (fraction.is_finite() && (0.0..=1.0).contains(&fraction))
                     .then_some(Self::Transfer(Some(fraction as f32)));
+            }
+            if let Some(waiting) = value.get("external_installer") {
+                return waiting.as_bool().map(Self::ExternalInstaller);
             }
             let key = value.get("stage")?.as_str()?;
             let stage = [
@@ -112,6 +121,7 @@ impl Event {
             Self::Step(stage, detail) => format!("{}: {detail}", stage.title()),
             Self::Transfer(Some(value)) => format!("Download: {:.0}%", value * 100.0),
             Self::Transfer(None) => "Download transfer ended.".into(),
+            Self::ExternalInstaller(_) => String::new(),
             Self::Output(line) => line.clone(),
             Self::Advisory(notice) => format!("{}\n{}", notice.message, notice.url),
         }
@@ -161,6 +171,7 @@ pub struct Progress {
     pub active: usize,
     pub summary: String,
     pub fraction: Option<f32>,
+    pub external_installer: bool,
     pub advisories: Vec<Advisory>,
 }
 
@@ -194,6 +205,7 @@ impl Progress {
             active: 0,
             summary: String::new(),
             fraction: None,
+            external_installer: false,
             advisories: Vec::new(),
         }
     }
@@ -220,6 +232,7 @@ impl Progress {
                 self.append(&line);
             }
             Event::Transfer(value) => self.fraction = value,
+            Event::ExternalInstaller(waiting) => self.external_installer = waiting,
             Event::Advisory(notice) => {
                 if !self.advisories.contains(&notice) {
                     self.append(&format!("{}\n{}", notice.message, notice.url));
@@ -248,6 +261,7 @@ impl Progress {
 
     pub fn finish(&mut self, result: Result<String, String>) {
         self.fraction = None;
+        self.external_installer = false;
         match result {
             Ok(message) => {
                 for step in &mut self.steps {
@@ -389,5 +403,23 @@ mod tests {
         ] {
             assert!(matches!(Event::decode(malformed), Event::Output(_)));
         }
+    }
+
+    #[test]
+    fn waiting_on_an_external_installer_travels_and_never_outlives_the_run() {
+        for waiting in [true, false] {
+            let event = Event::ExternalInstaller(waiting);
+            assert_eq!(Event::decode(&event.encode().unwrap()), event);
+        }
+        let mut state = Progress::new(Platform::Macos);
+        state.receive(Event::ExternalInstaller(true));
+        assert!(state.external_installer);
+        assert!(state.steps[0].output.is_empty());
+        state.finish(Err("Closed".into()));
+        assert!(!state.external_installer);
+        assert!(matches!(
+            Event::decode("@weave-progress:{\"external_installer\":\"yes\"}"),
+            Event::Output(_)
+        ));
     }
 }

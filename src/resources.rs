@@ -85,6 +85,13 @@ pub const RESOURCES: &[(&str, &str)] = &[
         )),
     ),
     (
+        "cmake/runtime_dlls.cmake",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/resources/templates/project/cmake/runtime_dlls.cmake"
+        )),
+    ),
+    (
         "cmake/shaders.cmake",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -141,6 +148,13 @@ pub const RESOURCES: &[(&str, &str)] = &[
         )),
     ),
     (
+        "vscode/extensions.json",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/resources/templates/project/vscode/extensions.json"
+        )),
+    ),
+    (
         "vscode/launch.json",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -149,7 +163,7 @@ pub const RESOURCES: &[(&str, &str)] = &[
     ),
 ];
 
-pub(crate) const AGENT_SKILL_RESOURCES: &[(&str, &str)] = &[
+pub(crate) const WEAVE_SKILL: &[(&str, &str)] = &[
     (
         "SKILL.md",
         include_str!("../resources/skills/mayaflux-weave/SKILL.md"),
@@ -162,22 +176,91 @@ pub(crate) const AGENT_SKILL_RESOURCES: &[(&str, &str)] = &[
         "references/project-workflows.md",
         include_str!("../resources/skills/mayaflux-weave/references/project-workflows.md"),
     ),
+];
+
+pub(crate) const GUIDE_SKILL: &[(&str, &str)] = &[
+    (
+        "SKILL.md",
+        include_str!("../resources/skills/mayaflux/SKILL.md"),
+    ),
+    (
+        "references/api-essentials.md",
+        include_str!("../resources/skills/mayaflux/references/api-essentials.md"),
+    ),
+    (
+        "references/community.md",
+        include_str!("../resources/skills/mayaflux/references/community.md"),
+    ),
+    (
+        "references/community-export.md",
+        include_str!("../resources/skills/mayaflux/references/community-export.md"),
+    ),
+    (
+        "references/compute-and-analysis.md",
+        include_str!("../resources/skills/mayaflux/references/compute-and-analysis.md"),
+    ),
+    (
+        "references/creative-projects.md",
+        include_str!("../resources/skills/mayaflux/references/creative-projects.md"),
+    ),
+    (
+        "references/diagnostics-and-issues.md",
+        include_str!("../resources/skills/mayaflux/references/diagnostics-and-issues.md"),
+    ),
+    (
+        "references/graphics.md",
+        include_str!("../resources/skills/mayaflux/references/graphics.md"),
+    ),
+    (
+        "references/input-interface-network.md",
+        include_str!("../resources/skills/mayaflux/references/input-interface-network.md"),
+    ),
+    (
+        "references/live-coding.md",
+        include_str!("../resources/skills/mayaflux/references/live-coding.md"),
+    ),
     (
         "references/mayaflux-guide.md",
-        include_str!("../resources/skills/mayaflux-weave/references/mayaflux-guide.md"),
+        include_str!("../resources/skills/mayaflux/references/mayaflux-guide.md"),
+    ),
+    (
+        "references/project-context.md",
+        include_str!("../resources/skills/mayaflux/references/project-context.md"),
+    ),
+    (
+        "references/verifying-a-piece.md",
+        include_str!("../resources/skills/mayaflux/references/verifying-a-piece.md"),
+    ),
+    (
+        "scripts/measure_audio.py",
+        include_str!("../resources/skills/mayaflux/scripts/measure_audio.py"),
+    ),
+    (
+        "LICENSE-CODE",
+        include_str!("../resources/skills/mayaflux/LICENSE-CODE"),
+    ),
+    (
+        "LICENSE-TEXT",
+        include_str!("../resources/skills/mayaflux/LICENSE-TEXT"),
     ),
 ];
 
+pub(crate) const GUIDE_REVISION: &str = include_str!("../resources/skills/mayaflux/REVISION");
+
 pub fn verify_embedded() -> Result<(), String> {
     let mut seen = std::collections::BTreeSet::new();
-    for (relative, contents) in AGENT_SKILL_RESOURCES {
-        crate::filesystem::validate_relative(Path::new(relative))?;
-        if contents.is_empty() {
-            return Err(format!(
-                "Bundled agent skill resource is empty: {relative}."
-            ));
+    for skill in [WEAVE_SKILL, GUIDE_SKILL] {
+        seen.clear();
+        for (relative, contents) in skill {
+            crate::filesystem::validate_relative(Path::new(relative))?;
+            if contents.is_empty() || !seen.insert(relative) {
+                return Err(format!(
+                    "Bundled skill resource is empty or duplicated: {relative}."
+                ));
+            }
         }
     }
+    seen.clear();
     for (relative, contents) in RESOURCES {
         crate::filesystem::validate_relative(Path::new(relative))?;
         if contents.is_empty() || !seen.insert(relative) {
@@ -233,4 +316,108 @@ pub fn deploy_resources(root: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod guide_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_bundled_guide_file_is_listed() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/skills/mayaflux");
+        let mut pending = vec![root.clone()];
+        let mut found = BTreeSet::new();
+        while let Some(folder) = pending.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    let relative = path.strip_prefix(&root).unwrap();
+                    found.insert(relative.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        assert!(found.remove("REVISION"));
+        let listed: BTreeSet<String> = GUIDE_SKILL
+            .iter()
+            .map(|(path, _)| path.to_string())
+            .collect();
+        assert_eq!(listed, found);
+    }
+}
+
+#[cfg(test)]
+mod weave_skill_tests {
+    use super::*;
+
+    fn resolves(from: &str, link: &str) -> bool {
+        let mut parts: Vec<&str> = ["mayaflux-weave"]
+            .into_iter()
+            .chain(from.split('/'))
+            .collect();
+        parts.pop();
+        for part in link.split('/') {
+            match part {
+                ".." => {
+                    parts.pop();
+                }
+                "." => {}
+                part => parts.push(part),
+            }
+        }
+        let Some((skill, file)) = parts.split_first() else {
+            return false;
+        };
+        let bundle = match *skill {
+            "mayaflux-weave" => WEAVE_SKILL,
+            "mayaflux" => GUIDE_SKILL,
+            _ => return false,
+        };
+        let file = file.join("/");
+        bundle.iter().any(|(path, _)| *path == file)
+    }
+
+    #[test]
+    fn only_windows_is_said_to_read_releases_from_github() {
+        let (_, setup) = WEAVE_SKILL
+            .iter()
+            .find(|(path, _)| *path == "references/host-setup.md")
+            .unwrap();
+        let releases = setup.find("repos/MayaFlux/MayaFlux/releases").unwrap();
+        let windows = setup.find("### Windows").unwrap();
+        assert!(
+            releases > windows,
+            "macOS and Linux use their package managers"
+        );
+    }
+
+    #[test]
+    fn the_weave_skill_is_self_contained() {
+        let entry = WEAVE_SKILL[0].1;
+        let description = entry
+            .lines()
+            .find_map(|line| line.strip_prefix("description: "))
+            .unwrap();
+        assert!(description.contains("install fails"), "{description}");
+        assert!(!description.contains(": "), "unquoted YAML value");
+        assert!(entry.contains("\"@WEAVE@\" assist"));
+        for (path, text) in WEAVE_SKILL {
+            for word in text.split(|character: char| !character.is_alphanumeric()) {
+                let word = word.to_lowercase();
+                assert!(word != "ai" && word != "agent", "{path} says {word}");
+            }
+            for stale in ["guide-snapshot", "fetch-guide", "with-agent-skill"] {
+                assert!(!text.contains(stale), "{path} mentions {stale}");
+            }
+            for link in text.split("](").skip(1) {
+                let link = link.split(')').next().unwrap();
+                if !link.starts_with("http") {
+                    let link = link.split('#').next().unwrap();
+                    assert!(resolves(path, link), "{path} links to {link}");
+                }
+            }
+        }
+    }
 }

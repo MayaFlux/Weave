@@ -8,7 +8,7 @@ mod install;
 pub(crate) mod process;
 pub use authorization::{install_windows, install_windows_worker};
 pub fn shader_source_root() -> Option<std::path::PathBuf> {
-    Some(std::path::PathBuf::from(
-        r"C:\MayaFlux\share\MayaFlux\src\shaders",
-    ))
+    super::mayaflux_data_root(std::path::Path::new(r"C:\MayaFlux"))
+        .ok()
+        .map(|data| data.join("src/shaders"))
 }

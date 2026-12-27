@@ -49,8 +49,26 @@ else
     echo "App is unsigned; signature verification skipped."
 fi
 
+# Weave stops when run from the image itself, so check that and then work from a
+# copy, as a person who dragged it to Applications would.
+if "$CLI" --help > "$TEMP_DIR/from-image.txt" 2>&1; then
+    echo "Weave ran from the disk image." >&2
+    exit 1
+fi
+grep -q 'disk image' "$TEMP_DIR/from-image.txt"
+"$CLI" --package-info > /dev/null
+mkdir -p "$TEMP_DIR/Applications"
+cp -R "$APP_BUNDLE" "$TEMP_DIR/Applications/Weave.app"
+APP_BUNDLE="$TEMP_DIR/Applications/Weave.app"
+EXECUTABLE="$APP_BUNDLE/Contents/MacOS/Weave"
+CLI="$APP_BUNDLE/Contents/Resources/Weave"
+
 # Exercise the packaged CLI from an unrelated working directory. Templates are
 # embedded in the executable and the bundle also carries the resource snapshot.
+# Project creation must not reach the VS Code of whoever runs this check.
+export WEAVE_VSCODE_CLI="$TEMP_DIR/no-vscode"
+# Nor your skill folders or the network.
+export XDG_STATE_HOME="$TEMP_DIR/state" WEAVE_SKILL_OFFLINE=1
 cd "$TEMP_DIR"
 "$CLI" --help > "$TEMP_DIR/help.txt"
 grep -q 'Weave community' "$TEMP_DIR/help.txt"
@@ -62,9 +80,29 @@ grep -q 'Weave manage' "$TEMP_DIR/help.txt"
 mkdir -p "$TEMP_DIR/projects"
 "$CLI" new PackageSmoke "$TEMP_DIR/projects"
 [[ -s "$TEMP_DIR/projects/PackageSmoke/CMakeLists.txt" ]]
-"$CLI" manage "$TEMP_DIR/projects/PackageSmoke" --with-agent-skill codex
-skill="$TEMP_DIR/projects/PackageSmoke/.agents/skills/mayaflux-weave"
-[[ -s "$skill/SKILL.md" && -s "$skill/references/host-setup.md" && -s "$skill/references/project-workflows.md" && -s "$skill/references/mayaflux-guide.md" ]]
+"$CLI" manage "$TEMP_DIR/projects/PackageSmoke" --with-skill codex
+skills="$TEMP_DIR/projects/PackageSmoke/.agents/skills"
+[[ -s "$skills/mayaflux-weave/SKILL.md" \
+        && -s "$skills/mayaflux-weave/references/host-setup.md" \
+        && -s "$skills/mayaflux-weave/references/project-workflows.md" \
+        && -s "$skills/mayaflux-weave/.weave-skill.json" \
+        && -s "$skills/mayaflux/.weave-skill.json" \
+        && -s "$skills/mayaflux/SKILL.md" \
+        && -s "$skills/mayaflux/LICENSE-CODE" \
+        && -s "$skills/mayaflux/LICENSE-TEXT" \
+        && -s "$skills/mayaflux/scripts/measure_audio.py" \
+        && -s "$skills/mayaflux/references/api-essentials.md" \
+        && -s "$skills/mayaflux/references/community.md" \
+        && -s "$skills/mayaflux/references/community-export.md" \
+        && -s "$skills/mayaflux/references/compute-and-analysis.md" \
+        && -s "$skills/mayaflux/references/creative-projects.md" \
+        && -s "$skills/mayaflux/references/diagnostics-and-issues.md" \
+        && -s "$skills/mayaflux/references/graphics.md" \
+        && -s "$skills/mayaflux/references/input-interface-network.md" \
+        && -s "$skills/mayaflux/references/live-coding.md" \
+        && -s "$skills/mayaflux/references/mayaflux-guide.md" \
+        && -s "$skills/mayaflux/references/project-context.md" \
+        && -s "$skills/mayaflux/references/verifying-a-piece.md" ]]
 
 # Exercise successful module addition through the packaged CLI with a controlled
 # registry and repository checkout. No live registry or repository is contacted.
@@ -146,13 +184,7 @@ cd "$WEAVE_TEST_INSTALL_FIXTURE"
 case "$*" in
     'list --formula mayaflux') exit 1 ;;
     'list --formula mayaflux-dev') test -f installed ;;
-    'trust --formula mayaflux/mayaflux/stb') touch trusted ;;
-    'install mayaflux/mayaflux/mayaflux-dev')
-        if [ ! -f trusted ]; then
-            echo 'Error: Refusing to load formula mayaflux/mayaflux/stb from untrusted tap mayaflux/mayaflux.' >&2
-            exit 1
-        fi
-        touch installed ;;
+    'install mayaflux/mayaflux/mayaflux-dev') touch installed ;;
     '--prefix mayaflux-dev') printf '%s\n' "$WEAVE_TEST_MAYAFLUX_ROOT" ;;
     *) exit 2 ;;
 esac
@@ -162,11 +194,11 @@ env PATH="$INSTALL_FIXTURE/bin:/usr/bin:/bin" \
     HOME="$INSTALL_FIXTURE/home" ZDOTDIR="$INSTALL_FIXTURE/zdotdir" \
     WEAVE_TEST_INSTALL_FIXTURE="$INSTALL_FIXTURE" \
     "$CLI" install development --no-cli
-[[ -f "$INSTALL_FIXTURE/trusted" && -f "$INSTALL_FIXTURE/installed" ]]
+[[ -f "$INSTALL_FIXTURE/installed" ]]
 grep -Fqs "source '$UPDATE_ROOT/env.sh'" \
     "$INSTALL_FIXTURE/zdotdir/.zshenv" "$INSTALL_FIXTURE/home/.zshenv"
 
-# Ask Launch Services to launch the actual GUI app from the mounted DMG.
+# Ask Launch Services to launch the actual GUI app, copied out of the image.
 open -n -W "$APP_BUNDLE" &
 GUI_OPEN_PID=$!
 sleep 3

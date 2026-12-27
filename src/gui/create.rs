@@ -4,13 +4,16 @@ use super::asset_picker::AssetPicker;
 use super::controller::GuiController;
 use super::state::OperationKind;
 use super::view::publish_result;
+use crate::filesystem::resolve_selected_directory;
 use crate::operations::community::{self, CommunityModuleOptions, create_community_module};
 use crate::operations::project::{
     self, ProjectCreationError, ProjectCreationResult, ProjectOptions, create_project_with_assets,
 };
+use crate::operations::project_from::{self, FolderCreation, FolderRequest, create_from_folder};
+use crate::operations::vscode::ExtensionSetup;
 use crate::{AppScreen, MainWindow, ResultKind};
 use slint::ComponentHandle;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CreationField {
@@ -25,28 +28,28 @@ struct CreationFieldError {
     message: String,
 }
 
-/// Returns the first project field the user can correct before creation.
-fn project_form_error(name: &str, destination: &Path) -> Option<CreationFieldError> {
-    if let Err(error) = project::validate_name(name) {
-        return Some(CreationFieldError {
-            field: CreationField::ProjectName,
-            message: error.to_string(),
-        });
-    }
+/// Validates the form and resolves the selected folder for the creation worker.
+fn project_form_destination(name: &str, destination: &Path) -> Result<PathBuf, CreationFieldError> {
+    project::validate_name(name).map_err(|error| CreationFieldError {
+        field: CreationField::ProjectName,
+        message: error.to_string(),
+    })?;
+    form_destination(destination)
+}
 
+/// Resolves the selected destination folder.
+fn form_destination(destination: &Path) -> Result<PathBuf, CreationFieldError> {
     if destination.as_os_str().is_empty() {
-        return Some(CreationFieldError {
+        return Err(CreationFieldError {
             field: CreationField::Destination,
             message: "Choose a project destination.".to_owned(),
         });
     }
 
-    project::resolve_destination(destination)
-        .err()
-        .map(|error| CreationFieldError {
-            field: CreationField::Destination,
-            message: error.to_string(),
-        })
+    resolve_selected_directory(destination).map_err(|message| CreationFieldError {
+        field: CreationField::Destination,
+        message,
+    })
 }
 
 /// Returns the first module field the user can correct before creation.
@@ -109,6 +112,54 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: 
         }
     });
 
+    let weak_window_for_examples = window.as_weak();
+    window.on_choose_example_folder(move || {
+        let Some(window) = weak_window_for_examples.upgrade() else {
+            return;
+        };
+        let current = window.get_example_folder().to_string();
+        let mut picker = rfd::FileDialog::new();
+        if !current.is_empty() {
+            picker = picker.set_directory(current);
+        }
+        let Some(folder) = picker.pick_folder() else {
+            return;
+        };
+        let shown = folder.display().to_string();
+        window.set_example_folder(shown.clone().into());
+        window.set_example_summary("Reading the folder…".into());
+        window.set_example_count(0);
+        window.set_example_has_assets(false);
+        let weak = window.as_weak();
+        std::thread::spawn(move || {
+            let summary = summarize_examples(&folder);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(window) = weak.upgrade() else {
+                    return;
+                };
+                if window.get_example_folder().as_str() != shown {
+                    return;
+                }
+                window.set_example_summary(summary.text.into());
+                window.set_example_count(summary.count);
+                window.set_example_has_assets(summary.has_assets);
+                if summary.count == 1 && window.get_project_name().is_empty() {
+                    window.set_project_name(summary.first_name.unwrap_or_default().into());
+                }
+            });
+        });
+    });
+
+    let weak_window_for_clear = window.as_weak();
+    window.on_clear_example_folder(move || {
+        if let Some(window) = weak_window_for_clear.upgrade() {
+            window.set_example_folder("".into());
+            window.set_example_summary("".into());
+            window.set_example_count(0);
+            window.set_example_has_assets(false);
+        }
+    });
+
     let creation = controller.clone();
     let browser = assets.clone();
     window.on_create_project(move || {
@@ -126,41 +177,88 @@ pub(super) fn register(window: &MainWindow, controller: &GuiController, assets: 
 
             let name = window.get_project_name().to_string();
             let destination = window.get_destination().to_string();
+            let folder = window.get_example_folder().to_string();
+            let fetch_listed = window.get_fetch_listed_assets();
+            // With several examples the name is not used; with one, a typed name replaces the folder's.
+            let folder_name = (window.get_example_count() == 1 && !name.trim().is_empty())
+                .then(|| name.trim().to_owned());
             let (selected, _) = browser.download(false);
             let options = ProjectOptions {
                 with_lila: window.get_with_lila(),
                 with_vscode: window.get_with_vscode(),
                 copy_shader_sources: window.get_copy_shader_sources(),
                 fetch_assets: !selected.is_empty(),
-                agent_skill: None,
+                fetch_docs: window.get_fetch_docs(),
+                skill: None,
             };
 
             let worker = creation.clone();
             std::thread::spawn(move || {
-                if let Some(error) = project_form_error(&name, Path::new(&destination)) {
-                    worker.complete(ticket.id, move |window| match error.field {
-                        CreationField::ProjectName => {
-                            window.set_project_name_error(error.message.into());
-                        }
-                        CreationField::Destination => {
-                            window.set_destination_error(error.message.into());
-                        }
-                        _ => unreachable!(),
-                    });
-                    return;
-                }
+                let checked = match (folder.is_empty(), folder_name.as_deref()) {
+                    (true, _) => project_form_destination(&name, Path::new(&destination)),
+                    (false, Some(chosen)) => {
+                        project_form_destination(chosen, Path::new(&destination))
+                    }
+                    (false, None) => form_destination(Path::new(&destination)),
+                };
+                let destination = match checked {
+                    Ok(destination) => destination,
+                    Err(error) => {
+                        worker.complete(ticket.id, move |window| match error.field {
+                            CreationField::ProjectName => {
+                                window.set_project_name_error(error.message.into());
+                            }
+                            CreationField::Destination => {
+                                window.set_destination_error(error.message.into());
+                            }
+                            _ => unreachable!(),
+                        });
+                        return;
+                    }
+                };
 
-                let outcome = project_creation_outcome(create_project_with_assets(
-                    &name,
-                    Path::new(&destination),
-                    options,
-                    Some(&selected),
-                ));
+                let mut outcome = if folder.is_empty() {
+                    project_creation_outcome(create_project_with_assets(
+                        &name,
+                        &destination,
+                        options,
+                        Some(&selected),
+                    ))
+                } else {
+                    folder_creation_outcome(create_from_folder(FolderRequest {
+                        folder: Path::new(&folder),
+                        name: folder_name.as_deref(),
+                        destination: &destination,
+                        options,
+                        fetch_listed,
+                        installed: selected,
+                    }))
+                };
+                let mut extension = None;
+                if options.with_vscode && outcome.return_to_projects {
+                    let started = outcome.message.clone();
+                    worker.post(ticket.id, move |window| {
+                        publish_result(window, ResultKind::Success, "Setting up VS Code", started);
+                        window.set_result_busy(true);
+                    });
+                    let setup = super::vscode::extension(&worker, ticket.id);
+                    outcome.message = format!("{}\n{}", outcome.message, setup.message());
+                    if !matches!(
+                        setup,
+                        ExtensionSetup::Installed | ExtensionSetup::AlreadyInstalled
+                    ) {
+                        outcome.kind = ResultKind::Warning;
+                    }
+                    extension = Some(setup);
+                }
                 worker.complete(ticket.id, move |window| {
                     if outcome.return_to_projects {
                         window.set_screen(AppScreen::Projects);
                     }
                     publish_result(window, outcome.kind, outcome.title, outcome.message);
+                    if let Some(setup) = &extension {
+                        super::vscode::offer_download(window, setup);
+                    }
                 });
             });
         });
@@ -249,28 +347,36 @@ pub(super) fn project_creation_outcome(
 ) -> ProjectCreationOutcome {
     match result {
         Ok(result) => {
-            let warnings = [result.git_warning, result.asset_warning]
+            let mut message = format!("Created at:\n{}", result.path.display());
+            let mut warning = false;
+            for text in [result.git_warning, result.asset_warning]
                 .into_iter()
                 .flatten()
-                .collect::<Vec<_>>();
-            if !warnings.is_empty() {
-                ProjectCreationOutcome {
-                    return_to_projects: true,
-                    kind: ResultKind::Warning,
-                    title: "Project created with a warning",
-                    message: format!(
-                        "Created at:\n{}\n\n{}",
-                        result.path.display(),
-                        warnings.join("\n\n")
-                    ),
+            {
+                warning = true;
+                message.push_str(&format!("\n\n{text}"));
+            }
+            if let Some(docs) = result.docs {
+                let (complete, text) = match docs {
+                    Ok(report) => (report.complete(), report.message()),
+                    Err(error) => (false, error),
+                };
+                message.push_str(&format!("\n\n{text}"));
+                if !complete {
+                    warning = true;
+                    message.push_str("\nUse Fetch Docs in Manage Project to retry.");
                 }
+            }
+            let (kind, title) = if warning {
+                (ResultKind::Warning, "Project created with a warning")
             } else {
-                ProjectCreationOutcome {
-                    return_to_projects: true,
-                    kind: ResultKind::Success,
-                    title: "Project created",
-                    message: format!("Created at:\n{}", result.path.display()),
-                }
+                (ResultKind::Success, "Project created")
+            };
+            ProjectCreationOutcome {
+                return_to_projects: true,
+                kind,
+                title,
+                message,
             }
         }
         Err(error) => ProjectCreationOutcome {
@@ -280,6 +386,102 @@ pub(super) fn project_creation_outcome(
             message: error.to_string(),
         },
     }
+}
+
+/// What the Create screen shows once a folder of examples has been read.
+pub(super) struct ExampleSummary {
+    pub text: String,
+    pub count: i32,
+    pub has_assets: bool,
+    pub first_name: Option<String>,
+}
+
+/// Reads a chosen folder without creating anything, for the Create screen.
+pub(super) fn summarize_examples(folder: &Path) -> ExampleSummary {
+    match project_from::discover(folder) {
+        Ok(examples) => {
+            let names: Vec<&str> = examples
+                .iter()
+                .map(|example| example.name.as_str())
+                .collect();
+            let text = if names.len() == 1 {
+                format!("1 example: {}", names[0])
+            } else {
+                let shown = names.iter().take(6).copied().collect::<Vec<_>>().join(", ");
+                let more = if names.len() > 6 { ", …" } else { "" };
+                format!(
+                    "{} examples, one project each, named after their folders: {shown}{more}",
+                    names.len()
+                )
+            };
+            ExampleSummary {
+                text,
+                count: names.len() as i32,
+                has_assets: examples.iter().any(|example| example.has_assets()),
+                first_name: names.first().map(|name| (*name).to_owned()),
+            }
+        }
+        Err(error) => ExampleSummary {
+            text: error.to_string(),
+            count: 0,
+            has_assets: false,
+            first_name: None,
+        },
+    }
+}
+
+/// Tells the form how creating projects from a folder went.
+pub(super) fn folder_creation_outcome(
+    result: Result<FolderCreation, ProjectCreationError>,
+) -> ProjectCreationOutcome {
+    let made = match result {
+        Ok(made) => made,
+        Err(error) => {
+            return ProjectCreationOutcome {
+                return_to_projects: false,
+                kind: ResultKind::Error,
+                title: "Could not create projects",
+                message: error.to_string(),
+            };
+        }
+    };
+    let skipped = made.skipped;
+    let mut outcome = if made.projects.len() == 1 {
+        project_creation_outcome(Ok(made.projects.into_iter().next().unwrap()))
+    } else {
+        let mut message = format!("Created {} projects:", made.projects.len());
+        let mut warning = false;
+        for project in made.projects {
+            message.push_str(&format!("\n{}", project.path.display()));
+            for text in [project.git_warning, project.asset_warning]
+                .into_iter()
+                .flatten()
+            {
+                warning = true;
+                message.push_str(&format!("\n  {text}"));
+            }
+        }
+        ProjectCreationOutcome {
+            return_to_projects: true,
+            kind: if warning {
+                ResultKind::Warning
+            } else {
+                ResultKind::Success
+            },
+            title: if warning {
+                "Projects created with a warning"
+            } else {
+                "Projects created"
+            },
+            message,
+        }
+    };
+    if skipped > 0 {
+        outcome.message.push_str(&format!(
+            "\n\nSkipped {skipped} files in src and the shader folder that are not C++ sources or shaders."
+        ));
+    }
+    outcome
 }
 
 /// Chooses a familiar starting folder for the creation picker.
@@ -305,14 +507,16 @@ pub(super) fn default_gui_destination() -> std::path::PathBuf {
 
 #[cfg(test)]
 mod form_tests {
-    use super::{CreationField, community_form_error, project_form_error};
+    use super::{CreationField, community_form_error, project_form_destination};
     use std::path::Path;
 
     #[test]
     fn project_form_reports_invalid_name_and_destination() {
         let destination = std::env::temp_dir();
         assert_eq!(
-            project_form_error("bad name", &destination).map(|error| error.field),
+            project_form_destination("bad name", &destination)
+                .err()
+                .map(|error| error.field),
             Some(CreationField::ProjectName)
         );
 
@@ -321,10 +525,12 @@ mod form_tests {
             crate::filesystem::unique_id()
         ));
         assert_eq!(
-            project_form_error("GoodName", &missing).map(|error| error.field),
+            project_form_destination("GoodName", &missing)
+                .err()
+                .map(|error| error.field),
             Some(CreationField::Destination)
         );
-        assert!(project_form_error("GoodName", &destination).is_none());
+        assert!(project_form_destination("GoodName", &destination).is_ok());
     }
 
     #[test]

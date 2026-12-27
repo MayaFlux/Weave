@@ -238,7 +238,7 @@ appropriate path separators for their OS.
 
 Use `source.kind: url` for HTTPS files or a ZIP archive, or `source.kind: git`
 for files at a full 40-character commit SHA. Each downloadable asset names its
-files and a licence notice that is included among them. `files[].to` is
+files and its licence, usually a notice that is included among them. `files[].to` is
 relative to the project's `data/` directory by default. `root: module`
 selects the requesting module directory.
 
@@ -277,6 +277,12 @@ selects the requesting module directory.
   ]
 }
 ```
+
+A source that publishes its licence on a page and ships no licence file, such
+as a museum's open access record or a texture library's licence page, may give
+that page instead: `"license": { "spdx": "CC0-1.0", "url": "https://..." }`.
+Each downloadable asset gives a `notice` that is one of its files, an HTTPS
+`url`, or both. Browser sources declare no licence.
 
 These checksums illustrate the required shape and are not real file hashes.
 Replace them with the exact hashes before publishing a module. Each URL file

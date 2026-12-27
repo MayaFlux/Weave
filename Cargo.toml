@@ -1,6 +1,6 @@
 [package]
 name = "weave"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 rust-version = "1.92"
 description = "MayaFlux installation and project tool"
@@ -16,6 +16,9 @@ slint = { version = "=1.18.0", default-features = false, features = ["std", "com
 webbrowser = { version = "=1.2.5", features = ["hardened"] }
 url = "=2.5.8"
 zip = { version = "=9.4.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "=0.2.191"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "=0.2.191"

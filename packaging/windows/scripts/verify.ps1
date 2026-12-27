@@ -22,6 +22,10 @@ function New-PackagedProcess([string[]]$Arguments) {
     # Run outside the checkout without Git, Cargo, compilers or installed tools
     # on PATH. Do not edit the machine/user environment or touch the registry.
     $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+    # Project creation must not reach the VS Code of whoever runs this check.
+    $start.Environment['WEAVE_VSCODE_CLI'] = 'no-vscode-in-package-checks'
+    $start.Environment['WEAVE_SKILL_OFFLINE'] = '1'
+    $start.Environment['XDG_STATE_HOME'] = Join-Path $work 'state'
     $start.Environment['USERPROFILE'] = Join-Path $work 'profile'
     $start.Environment['HOME'] = Join-Path $work 'profile'
     $start.Environment['LOCALAPPDATA'] = Join-Path $work 'profile/Local'
@@ -62,22 +66,42 @@ try {
     New-Item -ItemType Directory -Path $projects | Out-Null
     Invoke-PackagedCli @('new','PackageSmoke',$projects) | Write-Host
     $project = Join-Path $projects 'PackageSmoke'
-    Invoke-PackagedCli @('manage',$project,'--with-agent-skill','claude') | Write-Host
-    $skill = Join-Path $project '.claude/skills/mayaflux-weave'
-    foreach ($resource in @('SKILL.md','references/host-setup.md','references/project-workflows.md','references/mayaflux-guide.md')) {
-        $path = Join-Path $skill $resource
+    Invoke-PackagedCli @('manage',$project,'--with-skill','claude') | Write-Host
+    $skills = Join-Path $project '.claude/skills'
+    foreach ($resource in @('mayaflux-weave/SKILL.md',
+        'mayaflux-weave/references/host-setup.md',
+        'mayaflux-weave/references/project-workflows.md',
+        'mayaflux-weave/.weave-skill.json',
+        'mayaflux/.weave-skill.json',
+        'mayaflux/SKILL.md',
+        'mayaflux/LICENSE-CODE',
+        'mayaflux/LICENSE-TEXT',
+        'mayaflux/scripts/measure_audio.py',
+        'mayaflux/references/api-essentials.md',
+        'mayaflux/references/community.md',
+        'mayaflux/references/community-export.md',
+        'mayaflux/references/compute-and-analysis.md',
+        'mayaflux/references/creative-projects.md',
+        'mayaflux/references/diagnostics-and-issues.md',
+        'mayaflux/references/graphics.md',
+        'mayaflux/references/input-interface-network.md',
+        'mayaflux/references/live-coding.md',
+        'mayaflux/references/mayaflux-guide.md',
+        'mayaflux/references/project-context.md',
+        'mayaflux/references/verifying-a-piece.md')) {
+        $path = Join-Path $skills $resource
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or !(Get-Item -LiteralPath $path).Length) {
-            throw "Bundled agent skill is incomplete: $resource"
+            throw "Bundled skill is incomplete: $resource"
         }
     }
     Invoke-PackagedCli @('manage',$project,'--with-lila') | Write-Host
     $enabledCmake = Get-Content -Raw -LiteralPath (Join-Path $project 'cmake/mayaflux.cmake')
-    if (!$enabledCmake.Contains('MayaFlux::MayaFluxHost') -or !$enabledCmake.Contains('MayaFluxHost.dll')) { throw 'Packaged Manage did not enable Lila integration.' }
+    if (!$enabledCmake.Contains('MayaFlux::MayaFluxHost') -or !$enabledCmake.Contains('runtime_dlls.cmake')) { throw 'Packaged Manage did not enable Lila integration.' }
     Invoke-PackagedCli @('manage',$project,'--with-lila') | Out-Null
     if ((Get-Content -Raw -LiteralPath (Join-Path $project 'cmake/mayaflux.cmake')) -cne $enabledCmake) { throw 'Repeated packaged Manage changed an already enabled project.' }
     foreach ($resource in @('CMakeLists.txt','CMakePresets.json','src/main.cpp','src/user_project.hpp',
-        'cmake/mayaflux.cmake','cmake/shaders.cmake','cmake/build_community.cmake',
-        '.vscode/settings.json','.vscode/tasks.json','.vscode/launch.json',
+        'cmake/mayaflux.cmake','cmake/runtime_dlls.cmake','cmake/shaders.cmake','cmake/build_community.cmake',
+        '.vscode/settings.json','.vscode/tasks.json','.vscode/launch.json','.vscode/extensions.json',
         'validate.ps1','run-report.ps1','validate.bat','run-report.bat')) {
         if (!(Test-Path -LiteralPath (Join-Path $project $resource) -PathType Leaf)) { throw "Embedded project resource is missing: $resource" }
     }
@@ -120,15 +144,17 @@ if ($script:validationIssues -ne 0 -or $script:validationWarnings -ne 1) {
     }
     Get-Content -Raw -LiteralPath (Join-Path $modules 'package_smoke/community.json') | ConvertFrom-Json | Out-Null
 
-    # Junction ancestors must be rejected before any operation writes through them.
+    # Check installed SDK aliases and explicitly selected project folders.
     $junctionTarget = Join-Path $work 'junction target'
     $junctionParent = Join-Path $work 'junction parent'
     New-Item -ItemType Directory -Path (Join-Path $junctionTarget 'project output') -Force | Out-Null
     New-Item -ItemType Junction -Path $junctionParent -Target $junctionTarget | Out-Null
 
-    $linkedProjectOutput = Invoke-PackagedCli @('new','LinkedAncestorRejected',(Join-Path $junctionParent 'project output')) $false
-    if ($linkedProjectOutput -notmatch 'reparse point') { throw "Project creation did not report the linked ancestor: $linkedProjectOutput" }
-    if (Test-Path -LiteralPath (Join-Path $junctionTarget 'project output/LinkedAncestorRejected')) { throw 'Project creation wrote through a junction ancestor.' }
+    Invoke-PackagedCli @('new','LinkedProject',(Join-Path $junctionParent 'project output')) | Write-Host
+    $linkedProject = Join-Path $junctionTarget 'project output/LinkedProject'
+    if (!(Test-Path -LiteralPath (Join-Path $linkedProject 'CMakeLists.txt') -PathType Leaf)) {
+        throw 'Project creation through a junction did not populate the selected target.'
+    }
 
     $linkedCommunityDestination = Join-Path $junctionParent 'community output'
     $linkedCommunityOutput = Invoke-PackagedCli @('community','linked_module',$linkedCommunityDestination) $false
@@ -141,12 +167,14 @@ if ($script:validationIssues -ne 0 -or $script:validationWarnings -ne 1) {
     Set-Content -LiteralPath (Join-Path $shaderRoot 'test.frag') -Value 'shader fixture' -NoNewline
     $env:WEAVE_TEST_MAYAFLUX_ROOT = Join-Path $junctionParent 'mayaflux'
     try {
-        $linkedShaderOutput = Invoke-PackagedCli @('new','ShaderAncestorRejected',$projects,'--copy-shader-sources') $false
+        Invoke-PackagedCli @('new','LinkedSdkShaders',$projects,'--copy-shader-sources') | Write-Host
     } finally {
         Remove-Item Env:WEAVE_TEST_MAYAFLUX_ROOT -ErrorAction SilentlyContinue
     }
-    if ($linkedShaderOutput -notmatch 'reparse point') { throw "Shader copying did not report the linked ancestor: $linkedShaderOutput" }
-    if (Test-Path -LiteralPath (Join-Path $projects 'ShaderAncestorRejected')) { throw 'Project creation copied shaders through a junction ancestor.' }
+    $aliasedSdkShader = Join-Path $projects 'LinkedSdkShaders/data/shaders/test.frag'
+    if ((Get-Content -Raw -LiteralPath $aliasedSdkShader) -cne 'shader fixture') {
+        throw 'Project creation did not copy the shader from the linked SDK.'
+    }
 
     $plainMayaFluxRoot = Join-Path $work 'plain mayaflux root'
     $nestedShaderRoot = Join-Path $plainMayaFluxRoot 'share/MayaFlux/src/shaders'
@@ -164,15 +192,29 @@ if ($script:validationIssues -ne 0 -or $script:validationWarnings -ne 1) {
     if (Test-Path -LiteralPath (Join-Path $projects 'ShaderDescendantRejected')) { throw 'Project creation copied shaders through a junction descendant.' }
 
     $projectAlias = Join-Path $work 'project alias'
-    New-Item -ItemType Junction -Path $projectAlias -Target $projects | Out-Null
-    $linkedManageOutput = Invoke-PackagedCli @('manage',(Join-Path $projectAlias 'PackageSmoke'),'package_smoke') $false
-    if ($linkedManageOutput -notmatch 'reparse point') { throw "Project management did not report the linked ancestor: $linkedManageOutput" }
+    New-Item -ItemType Junction -Path $projectAlias -Target $linkedProject | Out-Null
+    Invoke-PackagedCli @('manage',$projectAlias,'--with-lila') | Write-Host
+    $linkedCmake = Get-Content -Raw -LiteralPath (Join-Path $linkedProject 'cmake/mayaflux.cmake')
+    if (!$linkedCmake.Contains('MayaFlux::MayaFluxHost')) {
+        throw 'Manage Project through a junction did not update the selected target.'
+    }
+
+    $externalSkills = Join-Path $work 'external agent files'
+    New-Item -ItemType Directory -Path $externalSkills | Out-Null
+    New-Item -ItemType Junction -Path (Join-Path $linkedProject '.agents') -Target $externalSkills | Out-Null
+    $linkedSkillOutput = Invoke-PackagedCli @('manage',$projectAlias,'--with-agent-skill','codex') $false
+    if ($linkedSkillOutput -notmatch 'reparse point.*[.]agents') {
+        throw "Agent skill installation did not report the linked destination: $linkedSkillOutput"
+    }
+    if (@(Get-ChildItem -LiteralPath $externalSkills -Force).Count -ne 0) {
+        throw 'Agent skill installation wrote through a junction inside the project.'
+    }
 
     $before = (Get-FileHash -LiteralPath (Join-Path $project 'CMakeLists.txt')).Hash
     Invoke-PackagedCli @('new','PackageSmoke',$projects) $false | Out-Null
     Invoke-PackagedCli @('new','../escape',$projects) $false | Out-Null
     Invoke-PackagedCli @('manage',$project,'../unsafe') $false | Out-Null
-    Invoke-PackagedCli @('install','nightly') $false | Out-Null
+    Invoke-PackagedCli @('install','nightly','--no-cli') $false | Out-Null
     if ((Test-Path -LiteralPath (Join-Path $work 'escape')) -or (Get-FileHash -LiteralPath (Join-Path $project 'CMakeLists.txt')).Hash -ne $before) { throw 'Invalid operations modified the package fixture.' }
 
     if (!$SkipGui) {

@@ -55,13 +55,13 @@ pub(super) fn commit_changes_with(
     }
     fs::create_dir(&transaction)?;
     for (index, original) in backups.iter().enumerate() {
-        if let Some(contents) = original {
-            if let Err(error) = fs::write(transaction.join(format!("{index}.backup")), contents) {
-                let _ = fs::remove_dir_all(&transaction);
-                return Err(ProjectOptionError::Failure(format!(
-                    "Could not prepare recovery data: {error}"
-                )));
-            }
+        if let Some(contents) = original
+            && let Err(error) = fs::write(transaction.join(format!("{index}.backup")), contents)
+        {
+            let _ = fs::remove_dir_all(&transaction);
+            return Err(ProjectOptionError::Failure(format!(
+                "Could not prepare recovery data: {error}"
+            )));
         }
     }
     let manifest: Vec<_> = changes

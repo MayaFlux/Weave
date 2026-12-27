@@ -1,7 +1,8 @@
 //! Project creation and the templates used by project refresh.
 
 use super::assets::{Asset, fetch_project_assets, fetch_selected_project_assets};
-use super::project_options::AgentSkill;
+use super::project_docs::{DocsReport, fetch_project_docs};
+use super::skill::SkillHost;
 use crate::git::initialize_repository;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -21,7 +22,8 @@ pub struct ProjectOptions {
     pub with_vscode: bool,
     pub copy_shader_sources: bool,
     pub fetch_assets: bool,
-    pub agent_skill: Option<AgentSkill>,
+    pub fetch_docs: bool,
+    pub skill: Option<SkillHost>,
 }
 
 /// Location of a created project and any nonfatal Git setup warning.
@@ -30,6 +32,7 @@ pub struct ProjectCreationResult {
     pub path: PathBuf,
     pub git_warning: Option<String>,
     pub asset_warning: Option<String>,
+    pub docs: Option<Result<DocsReport, String>>,
 }
 
 impl Default for ProjectOptions {
@@ -39,7 +42,8 @@ impl Default for ProjectOptions {
             with_vscode: true,
             copy_shader_sources: false,
             fetch_assets: false,
-            agent_skill: None,
+            fetch_docs: false,
+            skill: None,
         }
     }
 }
@@ -55,6 +59,12 @@ impl Display for ProjectCreationError {
 }
 
 impl Error for ProjectCreationError {}
+
+impl ProjectCreationError {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
 
 impl From<io::Error> for ProjectCreationError {
     fn from(error: io::Error) -> Self {
@@ -144,6 +154,9 @@ fn create_project_with_shader_root(
         )
     });
     Ok(ProjectCreationResult {
+        docs: options
+            .fetch_docs
+            .then(|| fetch_project_docs(&project_path)),
         path: project_path,
         git_warning,
         asset_warning,
@@ -243,14 +256,6 @@ pub(crate) fn project_template_files(
         } else {
             ""
         },
-    )
-    .replace(
-        "@LILA_DLL_COPY@",
-        if options.with_lila {
-            lila_dll_copy_block()
-        } else {
-            ""
-        },
     );
     let mut files = vec![
         (
@@ -290,6 +295,15 @@ pub(crate) fn project_template_files(
             false,
         ),
         ("cmake/mayaflux.cmake", mayaflux_cmake, false),
+        (
+            "cmake/runtime_dlls.cmake",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/resources/templates/project/cmake/runtime_dlls.cmake"
+            ))
+            .to_owned(),
+            false,
+        ),
         (
             "cmake/shaders.cmake",
             include_str!(concat!(
@@ -385,35 +399,11 @@ pub(crate) fn project_template_files(
     ]);
 
     if options.with_vscode {
-        files.extend([
-            (
-                ".vscode/settings.json",
-                include_str!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/resources/templates/project/vscode/settings.json"
-                ))
-                .replace("@PROJECT_NAME@", name),
-                false,
-            ),
-            (
-                ".vscode/tasks.json",
-                include_str!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/resources/templates/project/vscode/tasks.json"
-                ))
-                .replace("@PROJECT_NAME@", name),
-                false,
-            ),
-            (
-                ".vscode/launch.json",
-                include_str!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/resources/templates/project/vscode/launch.json"
-                ))
-                .replace("@PROJECT_NAME@", name),
-                false,
-            ),
-        ]);
+        files.extend(
+            super::vscode::templates(name)
+                .into_iter()
+                .map(|(path, contents)| (path, contents, false)),
+        );
     }
 
     files.push(("README.md", project_readme(name), false));
@@ -423,10 +413,9 @@ pub(crate) fn project_template_files(
         .map(|(path, contents, executable)| (PathBuf::from(path), contents, executable))
         .chain(
             options
-                .agent_skill
+                .skill
                 .into_iter()
-                .flat_map(AgentSkill::files)
-                .map(|(path, contents)| (path, contents.to_owned(), false)),
+                .flat_map(crate::operations::skill::project_files),
         )
         .collect()
 }
@@ -452,6 +441,7 @@ pub(crate) fn lila_debugger_path() -> &'static str {
     "$<TARGET_FILE_DIR:MayaFlux::MayaFluxHost>;"
 }
 
+/// Added when Lila is enabled in a project that copies its DLLs by name.
 pub(crate) fn lila_dll_copy_block() -> &'static str {
     r#"if(DEFINED ENV{MAYAFLUX_ROOT})
     if(EXISTS "$ENV{MAYAFLUX_ROOT}/bin/MayaFluxHost.dll")
@@ -479,7 +469,7 @@ fn read_shader_sources_from_root(
     root: &Path,
 ) -> Result<Vec<(PathBuf, Vec<u8>)>, ProjectCreationError> {
     crate::filesystem::no_links(root).map_err(ProjectCreationError)?;
-    let canonical_root = fs::canonicalize(&root).map_err(|error| {
+    let canonical_root = fs::canonicalize(root).map_err(|error| {
         ProjectCreationError(format!(
             "MayaFlux shader sources were not found at {}: {error}",
             root.display()
@@ -597,6 +587,7 @@ mod tests {
         assert!(project.join("CMakePresets.json").is_file());
         assert!(project.join("community.cmake").is_file());
         assert!(project.join("cmake/shaders.cmake").is_file());
+        assert!(project.join("cmake/runtime_dlls.cmake").is_file());
         assert!(project.join(".vscode/settings.json").is_file());
         assert!(project.join(".vscode/tasks.json").is_file());
         assert!(project.join(".vscode/launch.json").is_file());
@@ -646,7 +637,8 @@ mod tests {
                 with_vscode: true,
                 copy_shader_sources: false,
                 fetch_assets: false,
-                agent_skill: None,
+                fetch_docs: false,
+                skill: None,
             },
         )
         .unwrap()

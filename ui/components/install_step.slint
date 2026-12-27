@@ -7,6 +7,7 @@ export component InstallStepPage inherits VerticalBox {
     // 0 pending, 1 running, 2 complete, 3 failed.
     in property <int> status;
     in property <float> fraction: -1;
+    in property <bool> waiting_external;
     spacing: 14px;
 
     Text {
@@ -16,7 +17,7 @@ export component InstallStepPage inherits VerticalBox {
         font-weight: 650;
     }
     Text {
-        text: root.status == 1 ? (root.fraction >= 0 ? "Downloading " + round(root.fraction * 100) + "%" : "In progress") : root.status == 2 ? "Complete" : root.status == 3 ? "Needs attention" : "Waiting";
+        text: root.status == 1 ? (root.waiting_external ? "Waiting for Apple's installer" : root.fraction >= 0 ? "Downloading " + round(root.fraction * 100) + "%" : "In progress") : root.status == 2 ? "Complete" : root.status == 3 ? "Needs attention" : "Waiting";
         color: root.status == 3 ? WeaveTheme.error-text : WeaveTheme.text-secondary;
         font-size: WeaveTheme.font-description;
     }

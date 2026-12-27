@@ -9,6 +9,7 @@ export struct RefreshChoice {
 
 export component RefreshProjectDialog inherits Rectangle {
     in property <[RefreshChoice]> files;
+    in property <string> notices;
     callback toggle_file(int);
     callback cancel;
     callback apply;
@@ -39,6 +40,12 @@ export component RefreshProjectDialog inherits Rectangle {
                 VerticalBox {
                     width: parent.width;
                     spacing: 6px;
+                    if !root.notices.is-empty: Text {
+                        text: root.notices;
+                        color: WeaveTheme.warning-text;
+                        font-size: WeaveTheme.font-small;
+                        wrap: word-wrap;
+                    }
                     for file[index] in root.files: CheckBox {
                         text: file.path + "  (" + file.status + ")";
                         checked: file.selected;

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -56,9 +56,65 @@ pub fn check_linux_conflict(
     linux::check_linux_conflict(channel)
 }
 
+/// Opens a text file in the system's editor or viewer.
+pub(crate) fn open_text_file(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("/usr/bin/open");
+        command.arg("-t");
+        command
+    };
+    #[cfg(target_os = "linux")]
+    let mut command = std::process::Command::new("xdg-open");
+    #[cfg(target_os = "windows")]
+    let mut command = std::process::Command::new("notepad.exe");
+    command
+        .arg(path)
+        .spawn()
+        .map(drop)
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))
+}
+
+/// Why Weave should stop instead of running from where it is, if it should.
+pub(crate) fn unstable_location() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    if macos::disk_image::running_from_one() {
+        return Some(
+            "Weave is running from a disk image, or from a temporary copy macOS made of it. That place moves or disappears, so nothing set up from here would keep working. Drag Weave.app to Applications and open it from there.",
+        );
+    }
+    None
+}
+
+pub(crate) fn mayaflux_prefixes() -> Vec<PathBuf> {
+    if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
+        return vec![PathBuf::from(root)];
+    }
+    #[cfg(target_os = "linux")]
+    let roots = vec![PathBuf::from("/usr/local"), PathBuf::from("/usr")];
+    #[cfg(target_os = "windows")]
+    let roots = vec![PathBuf::from(r"C:\MayaFlux")];
+    #[cfg(target_os = "macos")]
+    let roots = macos::mayaflux_prefixes();
+    roots
+}
+
+/// Resolves the SDK data directory, including Homebrew's opt and shared-data aliases.
+/// Callers still check paths inside this directory and within their project.
+pub(crate) fn mayaflux_data_root(prefix: &Path) -> std::io::Result<PathBuf> {
+    prefix.join("share/MayaFlux").canonicalize()
+}
+
 pub fn shader_source_root() -> Result<PathBuf, String> {
     if let Some(root) = std::env::var_os("MAYAFLUX_ROOT").filter(|root| !root.is_empty()) {
-        return Ok(PathBuf::from(root).join("share/MayaFlux/src/shaders"));
+        let prefix = PathBuf::from(root);
+        let data = mayaflux_data_root(&prefix).map_err(|error| {
+            format!(
+                "Could not resolve MayaFlux data from {}: {error}",
+                prefix.display()
+            )
+        })?;
+        return Ok(data.join("src/shaders"));
     }
 
     #[cfg(target_os = "linux")]

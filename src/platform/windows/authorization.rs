@@ -79,13 +79,6 @@ pub fn install_windows_worker(
     if !is_admin {
         return elevate(channel, replace_conflict, &log_path, log).map_err(InstallError::Failed);
     }
-    let file = Mutex::new(
-        fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-            .map_err(|e| format!("Cannot open installation log {}: {e}", log_path.display()))?,
-    );
     let logger = |line: &str| {
         log(line);
         if let Some(pipe) = &pipe
@@ -93,22 +86,9 @@ pub fn install_windows_worker(
         {
             let _ = writeln!(pipe, "{line}");
         }
-        if let Ok(mut file) = file.lock()
-            && let Err(error) = writeln!(
-                file,
-                "{}",
-                crate::operations::install::progress::Event::decode(line).text()
-            )
-        {
-            log(&format!("Warning: installation log write failed: {error}"));
-        }
     };
     let _guard = InstallationLock::acquire()
         .inspect_err(|error| logger(&format!("[Weave ERROR] {error}")))?;
-    logger(&format!(
-        "\n=== Weave Windows installation: {} ===",
-        channel.name()
-    ));
     let mut host = install::WindowsHost {
         root: PathBuf::from(r"C:\MayaFlux"),
         log: &logger,
@@ -194,24 +174,7 @@ fn elevate(
         std::process::id(),
         crate::filesystem::unique_id()
     );
-    crate::filesystem::no_links(log_path)?;
-    let file = Mutex::new(
-        fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log_path)
-            .map_err(|e| format!("Cannot open installation log: {e}"))?,
-    );
-    let logger = |line: &str| {
-        log(line);
-        if let Ok(mut file) = file.lock() {
-            let _ = writeln!(
-                file,
-                "{}",
-                crate::operations::install::progress::Event::decode(line).text()
-            );
-        }
-    };
+    let logger = |line: &str| log(line);
     let mut request = process::powershell(include_str!("scripts/elevate.ps1"));
     request
         .env("WEAVE_INSTALL_EXECUTABLE", executable)

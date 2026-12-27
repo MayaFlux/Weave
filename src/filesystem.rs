@@ -58,11 +58,11 @@ fn atomic_write_with(
                     let _ = fs::remove_file(&candidate);
                     return Err(error);
                 }
-                if let Some(metadata) = &existing {
-                    if let Err(error) = fs::set_permissions(&candidate, metadata.permissions()) {
-                        let _ = fs::remove_file(&candidate);
-                        return Err(error);
-                    }
+                if let Some(metadata) = &existing
+                    && let Err(error) = fs::set_permissions(&candidate, metadata.permissions())
+                {
+                    let _ = fs::remove_file(&candidate);
+                    return Err(error);
                 }
                 temporary = Some(candidate);
                 break;
@@ -195,6 +195,18 @@ fn is_macos_system_alias(_path: &Path) -> bool {
     false
 }
 
+/// Resolves a folder explicitly selected by the user, including links to that folder.
+/// Keep the resolved path for the operation and check its descendants separately.
+pub(crate) fn resolve_selected_directory(path: &Path) -> Result<PathBuf, String> {
+    let resolved = fs::canonicalize(path)
+        .map_err(|error| format!("Could not open folder {}: {error}", path.display()))?;
+    no_links(&resolved)?;
+    if !resolved.is_dir() {
+        return Err(format!("Expected a folder at {}", path.display()));
+    }
+    Ok(resolved)
+}
+
 pub fn safe_directory(path: &Path) -> Result<(), String> {
     if !path.is_absolute() || path.parent().is_none() {
         return Err(
@@ -216,6 +228,31 @@ pub fn unique_id() -> u128 {
     let sequence = NEXT_ID.fetch_add(1, Ordering::Relaxed) as u128;
 
     ((timestamp as u128) << 64) | (process << 32) | sequence
+}
+
+/// Holds an exclusive operation lock and releases it before closing the file.
+pub(crate) struct FileLock(fs::File);
+
+impl FileLock {
+    pub(crate) fn try_acquire(path: &Path) -> Result<Self, String> {
+        no_links(path)?;
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|error| error.to_string())?;
+        file.try_lock().map_err(|error| error.to_string())?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // A cloned or temporarily inherited descriptor can outlive this one.
+        // Release the lock explicitly before closing our descriptor.
+        let _ = self.0.unlock();
+    }
 }
 
 pub struct Temporary(pub std::path::PathBuf);
@@ -487,5 +524,23 @@ mod tests {
         }
         let root = Fixture::new();
         assert!(safe_directory(&root.0).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn releasing_a_file_lock_allows_retry_even_if_the_descriptor_was_cloned() {
+        let temporary = Temporary::create().unwrap();
+        let path = temporary.0.join("fixture.lock");
+        let lock = FileLock::try_acquire(&path).unwrap();
+        let cloned = lock.0.try_clone().unwrap();
+        assert!(FileLock::try_acquire(&path).is_err());
+        drop(lock);
+        let next = FileLock::try_acquire(&path).unwrap();
+        drop(cloned);
+        drop(next);
     }
 }

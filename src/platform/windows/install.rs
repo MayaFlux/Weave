@@ -399,6 +399,49 @@ mod tests {
         assert!(validate_archive_for(&archive, 32, ArchiveFormat::SEVEN_ZIP).is_err());
     }
     #[test]
+    fn extraction_keeps_hostile_archive_entries_inside_the_staging_directory() {
+        use std::io::Write;
+        let directory = files::Temporary::create().unwrap();
+        let outer = directory.0.join("outer");
+        let extracted = outer.join("extracted");
+        fs::create_dir_all(&extracted).unwrap();
+        let archive = directory.0.join("hostile.zip");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        for name in ["payload/ok.txt", "../escape.txt", "..\\escape2.txt"] {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(b"x").unwrap();
+        }
+        writer.finish().unwrap();
+        let stored = zip::ZipArchive::new(fs::File::open(&archive).unwrap()).unwrap();
+        assert!(
+            stored
+                .file_names()
+                .filter_map(Result::ok)
+                .any(|name| name == "../escape.txt")
+        );
+        let host = WindowsHost {
+            root: directory.0.join("root"),
+            log: &|_: &str| {},
+        };
+        crate::operations::install::acquisition::Extractor::extract(
+            &host,
+            &archive,
+            &extracted,
+            &|_: &str| {},
+        )
+        .expect("7-Zip must be installed to run this test");
+        assert!(extracted.join("payload/ok.txt").is_file());
+        for escaped in [
+            outer.join("escape.txt"),
+            outer.join("escape2.txt"),
+            directory.0.join("escape.txt"),
+            directory.0.join("escape2.txt"),
+        ] {
+            assert!(!escaped.exists(), "{} escaped staging", escaped.display());
+        }
+    }
+    #[test]
     fn shared_ffmpeg_requires_development_headers_libraries_and_dlls() {
         let root = files::Temporary::create().unwrap();
         fs::create_dir_all(root.0.join("bin")).unwrap();

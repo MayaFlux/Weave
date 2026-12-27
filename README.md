@@ -4,6 +4,8 @@
 
 Weave installs MayaFlux, creates CMake projects, and helps you maintain projects and community modules. Use the desktop app or the standalone CLI.
 
+Much of Weave is there to make the first steps frictionless for people who are new to C++ and its tooling, whether they come from creative and modular tools or from science, machine learning and Python. If you already work with package managers and CMake, use Weave from the command line as your project harness and skip the hand-holding: see [Weave for experienced developers](docs/advanced.md).
+
 ## Download
 
 Get the package for your platform from [Releases](https://github.com/MayaFlux/Weave/releases).
@@ -15,7 +17,7 @@ Get the package for your platform from [Releases](https://github.com/MayaFlux/We
 | Linux | AppImage | x86_64, glibc 2.43 or later, FUSE |
 
 - **Windows:** download and open the Windows x64 EXE. Launch normally; Weave requests administrator consent only when installing host software.
-- **macOS:** open the DMG and drag **Weave.app** to Applications. If Gatekeeper blocks the downloaded app, approve it through **System Settings > Privacy & Security > Open Anyway**.
+- **macOS:** open the DMG and drag **Weave.app** to Applications. Weave does not run from the disk image itself. If Gatekeeper blocks the downloaded app, approve it through **System Settings > Privacy & Security > Open Anyway**.
 - **Linux:** install your distribution's FUSE support if it is missing. In your file manager, open the AppImage's **Properties > Permissions**, enable **Allow executing file as program** (the wording varies by desktop), then open it. If it is already executable, just open it. From a terminal, you can instead run:
 
   ```sh
@@ -29,6 +31,8 @@ Each download includes the executable, templates, and resources needed to run We
 
 Open Weave and choose **Install MayaFlux**, then select **Stable** or **Development**. Weave checks your system, installs MayaFlux and its build dependencies, and configures the environment where needed.
 
+On a Mac without Apple's Command Line Tools, Weave asks first, then opens Apple's own installer. The download comes from Apple and its progress shows in Apple's window. Weave waits and carries on when it finishes; closing that window cancels. `Weave install` does the same from the command line.
+
 **Make the Weave CLI available in new terminals** is selected by default. Leave it selected to use the `Weave` command after installation, then open a new terminal. Uncheck it to leave your existing CLI setup untouched. You can also run `Weave install-cli` separately.
 
 To update MayaFlux, run installation again for your chosen stream. Development installs check build freshness and can reuse a recent, verified installation. Switching between Stable and Development requires confirmation before replacement.
@@ -39,7 +43,15 @@ On Windows, setup and project validation offer driver update advice when the Win
 
 ## Create a project
 
-Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, include VS Code configuration, copy installed MayaFlux shader sources, and choose assets from the installed MayaFlux manifest. The picker can show the full list or just the entries with a selected tag. It keeps your selections while you browse other tags. Weave places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. From the CLI, use `Weave new <name> [destination] --asset <id>` for a specific asset. Repeat `--asset` to fetch more, or use `--fetch-assets` for the full list.
+Choose **Projects > Create Project**, enter a name, and select an existing destination folder. You can enable live coding with Lila, set up VS Code, copy installed MayaFlux shader sources, and choose assets from the installed MayaFlux manifest. The picker can show the full list or just the entries with a selected tag. It keeps your selections while you browse other tags. Weave places verified files under the project's `data/` directory. If fetching fails, Weave keeps the project and shows how to retry from Manage Project. From the CLI, use `Weave new <name> [destination] --asset <id>` for a specific asset. Repeat `--asset` to fetch more, or use `--fetch-assets` for the full list.
+
+**VS Code setup** is on by default. It installs the C/C++ and CMake Tools extensions from Microsoft's marketplace and adds project settings so that CMake Tools configures the project without asking anything. Build and run it from the play button in the bottom bar, or press F5 to run it with the debugger attached. For an existing project, choose **VS Code Setup** in Manage Project, or run `Weave manage <project-dir> --vscode-setup`. From the CLI, `Weave new` does this unless you pass `--no-vscode`.
+
+### Create from a folder
+
+To start from existing code, such as an unzipped download of examples, use **Start from a folder** on the Create screen, or `Weave new --from <folder> [destination]`. An example is a folder with C++ files in `src/`. It may also have shaders in `shaders/` or `data/shaders/` (not both) and an `assets.json` project asset list at its root. If the folder you choose is an example, Weave makes one project from it, named after the folder, or after the name you give (`--name` on the CLI). Otherwise Weave looks for examples up to four folders down and makes a project for each, named after its folder.
+
+Weave reads only C++ sources, shader files and `assets.json`, and copies them into a normal new project. Build files, scripts and anything else in the folder are left alone, and the count of skipped files is reported. Links inside the folder are refused, the destination cannot be inside the folder, a folder may hold at most 2,000 files and 64 MiB, and every name and asset list is checked before the first project is made, so a problem creates nothing. The asset list is copied to the project as `assets.json`. Weave fetches what it lists unless you clear **Fetch the assets the examples list** or pass `--no-assets`; fetch them later with `Weave manage <project> --fetch-project-assets assets.json`. `--asset` and `--fetch-assets` still add assets from the installed MayaFlux list.
 
 Your project is an ordinary CMake directory. Write your code in `src/user_project.hpp`:
 
@@ -95,6 +107,20 @@ Choose **Refresh Project Files** to compare the project with the templates in yo
 
 Selected existing files are backed up under `.weave-refresh-backups/` before replacement. Community module registrations and shader sources are preserved. From the CLI, use `Weave manage <project-dir> --refresh` to preview, or `--refresh-apply` to apply; repeat `--refresh-skip <relative-path>` for each file you want to keep.
 
+### Fetch MayaFlux docs
+
+Select **Fetch MayaFlux docs** when creating a project, or choose **Fetch Docs** under **Project Files** in Manage Project. The CLI uses the same option for both:
+
+```sh
+Weave new AudioDemo /path/to/projects --fetch-docs
+Weave manage /path/to/AudioDemo --fetch-docs
+```
+
+Read the installed guides and their local assets under `docs/installed/`. Weave checks the project's standard `build/CMakeCache.txt` for its MayaFlux package, then uses installation discovery for an unconfigured project. Check the snapshot's `.weave-docs.json` for the installed version when known.
+
+The curated website Markdown is under `docs/website/`. Its `llms.txt` index lists releases, Foundations, and Starting as a Musician. Match a page's compatibility or release label to the SDK in use. Run Fetch Docs again to refresh these generated snapshots. If a source fails, Weave keeps its previous snapshot and reports the outcome for each source.
+
+
 ## Community modules
 
 ### Add modules to a project
@@ -133,8 +159,12 @@ Examples below use `Weave` as shorthand for that executable:
 
 ```sh
 Weave new AudioDemo /path/to/projects --with-lila
-Weave new AudioDemo /path/to/projects --with-agent-skill codex
-Weave manage /path/to/AudioDemo --with-agent-skill claude
+Weave new AudioDemo /path/to/projects --with-skill codex
+Weave new --from /path/to/unzipped/examples /path/to/projects
+Weave new --from /path/to/one_example /path/to/projects --name Sketch --no-assets
+Weave manage /path/to/AudioDemo --with-skill claude
+Weave assist
+Weave assist skill claude
 Weave community audio_tools /path/to/modules --description "Audio helpers" --with-gtest
 Weave manage /path/to/AudioDemo terrain_field,audio_tools
 Weave manage /path/to/AudioDemo --with-lila --copy-shader-sources
@@ -150,11 +180,38 @@ Weave install-cli
 Weave install development --replace-conflict
 ```
 
-Use `--with-agent-skill codex`, `claude`, or `copilot` with `new` or `manage` to install the bundled MayaFlux Weave skill in that project. Weave adds the skill, its workflow references, and the [MayaFlux AI guide](resources/skills/mayaflux-weave/references/mayaflux-guide.md) under the selected agent’s project skill directory. Existing project instructions and locally edited skill files are preserved. Running the same command again leaves identical files in place.
+### The skill
+
+Weave carries a skill for using Weave and MayaFlux, readable by Claude Code, Codex, Copilot and others that read `SKILL.md` skills.
+
+```sh
+Weave assist skill claude                     # or codex, or copilot
+Weave assist skill codex --project .          # this project only
+Weave assist skill --to /path/to/skills       # any other skills folder
+Weave assist skill --update
+```
+
+The first form covers every project on the machine: `~/.claude/skills` for Claude (`CLAUDE_CONFIG_DIR` is honoured), `~/.agents/skills` for Codex and Copilot. It works before MayaFlux is installed and offline. It writes `mayaflux-weave` and the [MayaFlux guide](https://github.com/MayaFlux/autonomous-guide) as `mayaflux`. Weave keeps those copies current on later runs, checking for a newer guide at most once a day, and leaves any file you edited as it is.
+
+`--with-skill <name>` on `new` or `manage` puts the same skill inside a project, to be committed with it. Project copies change only through **Refresh Project Files** or `Weave manage <project> --refresh`.
 
 Quote paths containing spaces. When a community module requests a browser action, the CLI prompts for confirmation; answer `y` to open the link. A declined action is reported for manual completion.
 
 ## Diagnostics and bug reports
+
+### A failed install
+
+Weave sets up its command line before anything else, so it is there when an install fails. Every install is logged:
+
+| OS | Install log |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\weave_install.log` |
+| macOS | `~/Library/Logs/Weave/install.log` |
+| Linux | `~/.local/state/weave/install.log`, under `XDG_STATE_HOME` if set |
+
+`Weave assist` says where the install stopped and what to do next; `Weave assist report` adds the end of the log, for a bug report or for whoever is helping. In the app, a failed install offers **Copy report** and **Open log**.
+
+### A project
 
 Generated projects include scripts for checking the project and collecting a report:
 

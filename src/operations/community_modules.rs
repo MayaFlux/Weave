@@ -268,6 +268,7 @@ fn check_registry_minimum(
 }
 
 /// Clones missing modules and validates their files and manifest requirements.
+#[allow(clippy::too_many_arguments)]
 fn prepare_modules(
     names: &[String],
     entries: &std::collections::HashMap<String, RegistryEntry>,
@@ -296,8 +297,8 @@ fn prepare_modules(
             )));
         }
         if !module.exists() {
-            crate::filesystem::no_links(&community).map_err(fail)?;
-            fs::create_dir_all(&community)
+            crate::filesystem::no_links(community).map_err(fail)?;
+            fs::create_dir_all(community)
                 .map_err(|error| fail(format!("Could not create community directory: {error}")))?;
             report(format!(
                 "Cloning {} into {}",
@@ -392,7 +393,7 @@ fn register_modules(
     report: &mut impl FnMut(String),
 ) -> Result<(), ModuleAddError> {
     let current = if registration.exists() {
-        fs::read_to_string(&registration)
+        fs::read_to_string(registration)
             .map_err(|error| fail(format!("Could not read community.cmake: {error}")))?
     } else {
         String::new()
@@ -412,7 +413,7 @@ fn register_modules(
             updated.push_str(name);
             updated.push('\n');
         }
-        crate::filesystem::atomic_write(&registration, updated.as_bytes())
+        crate::filesystem::atomic_write(registration, updated.as_bytes())
             .map_err(|error| fail(format!("Could not update community.cmake: {error}")))?;
     }
     for name in names {
@@ -468,10 +469,10 @@ fn add_to_project_with(
         }
         let mut leftovers = Vec::new();
         for path in cloned.iter().rev() {
-            if let Err(cleanup) = fs::remove_dir_all(path) {
-                if cleanup.kind() != io::ErrorKind::NotFound {
-                    leftovers.push(path.display().to_string());
-                }
+            if let Err(cleanup) = fs::remove_dir_all(path)
+                && cleanup.kind() != io::ErrorKind::NotFound
+            {
+                leftovers.push(path.display().to_string());
             }
         }
         if !community_existed {

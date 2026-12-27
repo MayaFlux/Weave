@@ -1,26 +1,30 @@
 ---
 name: mayaflux-weave
-description: Use when creating, building, refreshing, or diagnosing a MayaFlux project with Weave, setting up its shell environment or dependencies, or creating and adding community modules and assets.
+description: Use for anything involving Weave or MayaFlux, including when an install fails, setting up or diagnosing a machine, creating, building, running or refreshing a Weave project, community modules, VS Code, live coding, and making things with MayaFlux.
 ---
 
-# MayaFlux Weave
+# Weave
 
-Use Weave for project and installation operations. For MayaFlux API questions, identify the project's configured build and read `MayaFlux_DIR` from its `CMakeCache.txt`. Use the installation's `share/MayaFlux/.version` or its `MayaFluxConfigVersion.cmake`, then consult the matching headers and guides. `Weave --package-info` identifies Weave itself.
+Weave installs MayaFlux, creates projects and maintains them. It is one download with a desktop app and a command line. This skill covers Weave. Making things with MayaFlux is the subject of the `mayaflux` skill beside this one.
 
-## Find the CLI
+## Start here
 
-Use the capital W. Check `Weave --package-info` and top-level `Weave --help`. Help listing `update` without `manage` identifies the legacy CLI. If PATH resolves to the legacy CLI, call the packaged executable by its full path. On macOS try `/Applications/Weave.app/Contents/MacOS/Weave`; on Linux or Windows use the downloaded AppImage or EXE. Weave 0.6.0 may reject subcommand help, so use top-level help to verify flags. If the package cannot be found, use the project's bundled diagnostic scripts where available or locate the [official download](https://github.com/MayaFlux/Weave/releases).
+1. **Something failed or looks wrong on this machine:** run `"@WEAVE@" assist`. It says whether MayaFlux is installed, where the last install stopped, where the log is and what to run next. `"@WEAVE@" assist report` adds the end of the log. Then use [host setup](references/host-setup.md) for that step.
+2. **Once per session:** run `"@WEAVE@" assist skill --update`. It brings the copies of these two skills in the home folder up to date and changes nothing when offline. A copy inside a project changes only through `Weave manage <project> --refresh`.
+3. **Making something with MayaFlux** (a piece, an instrument, a tool, its code): read [the MayaFlux skill](../mayaflux/SKILL.md) and follow it.
 
-## Pick the relevant instructions
+In PowerShell, put `&` in front of a quoted path.
 
-- [Host setup and shell diagnostics](references/host-setup.md) covers MayaFlux installation and repair, macOS Homebrew and `ZDOTDIR`, Windows WinGet packages and the x64 toolchain, and how to compare persisted settings with an editor or terminal's environment.
-- [Project and community workflows](references/project-workflows.md) covers create, configure, build, refresh, Lila, shaders, asset downloads and reuse, and scaffolding, testing, and adding community modules.
-- [MayaFlux AI guide](references/mayaflux-guide.md) covers how to design with MayaFlux, find the right API, and verify it against the version in the user’s project. Read it before writing MayaFlux project code.
+## Weave tasks
 
-## Validate and diagnose
+- **Create, build, configure or manage a project**, including VS Code, assets, live coding, shaders, refresh and community modules: [project workflows](references/project-workflows.md).
+- **Install or repair MayaFlux, shell and package problems:** [host setup](references/host-setup.md).
+- **Check a project or collect a run report:** `Weave manage <project> --validate` and `--run-report`.
 
-1. For setup problems, run `Weave manage <project> --validate` on the trusted project and read its `[FIX]` lines. Distinguish findings from an inability to launch validation. The script checks project files and host tools before any build is needed.
-2. For runtime problems, read existing `mayaflux_run.txt` and `data/log/mayaflux_report.log` first. When asked to run the already built project, use `Weave manage <project> --run-report` with `--configuration`, `--executable`, or `--mayaflux-root` as needed. It launches from the project root. For an editor or manual launch, verify the working directory before resolving relative paths.
-3. When Weave is unavailable, run the trusted project's `./validate.sh` or `./run-report.sh` on macOS and Linux or `.\validate.bat` or `.\run-report.bat` on Windows. Report the exact failed check, the selected executable or package path, and what the logs establish. A missing model does not establish the cause of an unrelated rendering failure.
+## Find the tool
 
-Use the user's normal account for project commands. Install MayaFlux, change the CLI or persistent environment, or overwrite project files within the user's requested scope. Quote paths with spaces.
+The command is `Weave`, with a capital W; lowercase `weave` is another program. `Weave --help` lists the options this release has and `Weave --package-info` gives its version. A terminal opened before CLI setup does not have it on `PATH`, so use a full path then: `/Applications/Weave.app/Contents/MacOS/Weave` on macOS, the downloaded AppImage or `~/.local/bin/Weave` on Linux, the downloaded EXE or `%USERPROFILE%\.local\bin\Weave.exe` on Windows. Generated projects also build with plain CMake (`cmake --preset release`, `cmake --build --preset release`) and run from the project root (`./build/<Name>`).
+
+## Working with the person
+
+Work as their ordinary user. `Weave install` needs them: a password on Linux, Apple's installer windows on macOS, the administrator prompt on Windows. Give them the command to run, then read the log. Name clearly any other step that reaches beyond the project: installing tools, changing their environment, publishing anything.
