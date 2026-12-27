@@ -42,16 +42,16 @@ For a runtime reproduction, first read the existing `mayaflux_run.txt` and `data
 - **Worked in a tutorial, failed here.** Compare the page's compatibility label and code against the exact installed SDK. Search the implementation and tests at the package revision. Use an interface available to the project or explain the alternative's SDK requirement.
 - **Unexpected live-code result.** Check the active Lila target and that the original object remains reachable. Check evaluation output and the current code's lifetime. Follow the plugin's commands for that editor. See [live coding](live-coding.md).
 
-Causes found in the MayaFlux 0.6.0 source that produce confusing symptoms:
+Causes found in the MayaFlux 0.6 source that produce confusing symptoms:
 
 | Symptom | Likely cause |
 | --- | --- |
-| A part of the sound vanished after combining nodes, or a combination sounds twice | `a + b`, `a * b` and `a >> b` route the result to the output by themselves and remove their operands from it; feed a buffer or filter from a directly built `CompositeOpNode` instead |
+| A part of the sound vanished after combining nodes, or a combination sounds twice | `a + b` and `a * b` route the result to the output by themselves and remove both operands; `a >> b` removes only `b` (the defaults of `Config::get_node_config()`, see [essentials](api-essentials.md)). Feed a buffer or filter from a directly built `CompositeOpNode` instead |
 | A second channel is quieter, or one source is halved | `supply_buffer_to_channel` mixes and divides by the number of sources; it is not a copy |
 | A callback registered in a loop fires once | Node hooks are de-duplicated by the lambda's type on one node |
 | An old clock keeps running, or a new one replaced it | Tasks are keyed by name; scheduling an existing name replaces it, an empty name makes a new one each time |
 | Graphics stutter, audio glitches when a callback runs | Default `schedule_*` tokens run on the audio thread; move graphics, IO and analysis to `FRAME_ACCURATE` or a worker |
-| A written file is missing | A bare file name is written to the SDK's compiled output folder (a build-machine path in packaged SDKs); write `data/out/name` |
+| A written file is missing | A bare file name goes to the SDK's compiled output folder, or in a packaged 0.6.1 to the working directory (0.6.0 tries the build machine's path); write `data/out/name` |
 | "no weights at 'data/tensors/...'" | Model paths are relative to the working directory; run from the project root or fetch with `Weave manage <project> --asset <id>` |
 | "include not found for header name" | A shader named without `.spv` is compiled at run time without the library's include folder; name the CMake-built `.spv` and copy needed headers into `data/shaders/include/` |
 | "mint: RenderConfig::target_window or target_images is required" (or evolve) | Pass `.render = { .target_window = window }` |
@@ -60,6 +60,16 @@ Causes found in the MayaFlux 0.6.0 source that produce confusing symptoms:
 | A dialog never appears, or a picker blocks | `choose_*`, path-less `read_*` and `read_midi(config)` open blocking pickers that need the engine started; pass a path or a binding instead |
 | Settings changes have no effect, with a "while engine is running" warning | They were made after the engine started; set them in `settings()` or `mayaflux.json` |
 | Nothing is logged | The journal's default severity is WARN; set INFO in `settings()` |
+| The console went quiet after adding a log file | A file sink replaces console output; also call `Config::sink_journal_to_console()` |
+| Nothing in `mayaflux.json` applies | One value of the wrong type voids the whole file (enums are integers); look for the ERROR line |
+
+A project moving from 0.6.0 to 0.6.1 must be rebuilt, since the layout of several exported classes changed. It can then behave differently with no code change:
+
+- Processors attached to an audio buffer before it is added now run once, not twice, so level or tone changes.
+- A pipeline over the device's push constant limit is refused.
+- Loops recorded against the frame clock play at true speed, which is faster where 0.6.0's clock ran slow.
+- `get_random_engine().seed()` no longer reaches the `get_*_random` helpers.
+- `open()` on a sound or video writer returning true means writing has started; a program that owns a writer and needs its file takes the future from `close()` before exiting.
 
 Implement a focused fix and repeat the same check. Report the error, the cause demonstrated by the evidence, the change and the result. If the remaining cause is upstream or depends on a device or host you cannot use, preserve the relevant diagnostics and continue with a minimal reproduction or issue draft.
 

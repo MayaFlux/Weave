@@ -35,7 +35,7 @@ It prints duration, per channel peak, RMS, DC offset, clipped samples and the lo
 
 ## Read the logs
 
-- Set `Config::set_journal_severity(Journal::Severity::INFO)` in `settings()` and `Config::store_journal_entries("piece.log")` to keep a log under `data/log/` (this raises the severity to TRACE).
+- Set `Config::set_journal_severity(Journal::Severity::INFO)` in `settings()` and `Config::store_journal_entries("piece.log")` to keep a log under `data/log/` (this raises the severity to TRACE and stops console journal lines unless `Config::sink_journal_to_console()` is added).
 - Weave's run and report flow does this for you: `Weave manage <project> --run-report` (or `./run-report.sh`, `.\run-report.bat`) runs the built program from the project folder with a report configuration (Vulkan validation on, TRACE journal) and writes `mayaflux_run.txt` (console) and `data/log/mayaflux_report.log` (journal). Read both. A missing report log means the program stopped before logging began.
 - Search the logs for `ERROR`, `WARN`, `shader`, `not found`, `underrun`, `Frame lag`.
 

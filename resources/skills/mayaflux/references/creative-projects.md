@@ -50,7 +50,7 @@ A program on a page may need files or model assets that the page names, and sett
 
 ## Examples to develop further
 
-The following small projects illustrate two readings of one numerical gesture. They use the MayaFlux 0.6.0 API as a starting point. Check the installed declarations before adapting them to a different SDK. Each block is a complete replacement for a scratch project's `src/user_project.hpp`.
+The following small projects illustrate two readings of one numerical gesture. They use the MayaFlux 0.6 API as a starting point. Check the installed declarations before adapting them to a different SDK. Each block is a complete replacement for a scratch project's `src/user_project.hpp`.
 
 ### One stream, two independent readings
 

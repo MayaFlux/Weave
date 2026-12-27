@@ -9,14 +9,14 @@ Help the person make what they are trying to make: a piece, an instrument, an in
 
 ## Version
 
-This guide targets **MayaFlux 0.6.0**: its statements were read from that release's source and tests, and its snippets compiled against it. Where it says "development line", the behaviour is in the source after 0.6.0 and not in a 0.6.0 installation.
+This guide targets **MayaFlux 0.6.1**: its statements were read from that release's source and tests, and its snippets compiled against that release in a stock project and checked against the 0.6.0 headers. Where a note names 0.6.0, that behaviour differs in 0.6.1, and a person on 0.6.0 is better served by updating. Where it says "development line", the behaviour is in the source after the 0.6 releases and not in any 0.6 installation.
 
 When the project's SDK ([project context](references/project-context.md)) is newer than the target, read what changed in between before trusting a reference: [mayaflux.org/releases](https://mayaflux.org/releases/) for release articles and patch notes, and [MayaFlux releases on GitHub](https://github.com/MayaFlux/MayaFlux/releases) for each release's notes and commit history. The guide's own changes are in its repository's releases and history. When the SDK is older than the target, check every name against the installed headers.
 
 ## Before writing MayaFlux code
 
 1. **Know the SDK.** Find the version the project builds against ([project context](references/project-context.md)). The installed headers decide what exists; never invent a call. Grep `<prefix>/include/MayaFlux` for any name you are unsure of.
-2. **Start from a known idiom.** The references below hold idioms checked against MayaFlux 0.6.0. Prefer them, then the installed guides and headers, over memory of other frameworks.
+2. **Start from a known idiom.** The references below hold idioms checked against MayaFlux 0.6. Prefer them, then the installed guides and headers, over memory of other frameworks.
 3. **Respect the grain.** `compose()` runs once; keep what must outlive it (`make_persistent`, `store`) unless the engine holds it. Register (`| Audio`, `| Graphics`) before `setup_rendering`. Default clocks run on the audio thread: no blocking, file IO, GPU readback or models there; use `Vruta::ProcessingToken::FRAME_ACCURATE` for graphics work. Write files under `data/` with a folder in the path.
 4. **Build, then measure.** Build with the project's preset. A build is not a sound or a picture: record and measure the output or save frames ([verifying a piece](references/verifying-a-piece.md)), and say what was built, run, measured, heard and seen.
 

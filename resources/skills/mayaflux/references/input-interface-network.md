@@ -1,6 +1,6 @@
 # Keys, devices, interfaces and the network
 
-Read [essentials](api-essentials.md) first. The installed guides `Forma.md`, `Forma-Bridge.md`, `Forma-Plot.md` and `Settings.md` go deeper. Facts here were read from MayaFlux 0.6.0.
+Read [essentials](api-essentials.md) first. The installed guides `Forma.md`, `Forma-Bridge.md`, `Forma-Plot.md` and `Settings.md` go deeper. Facts here were read from MayaFlux 0.6.1.
 
 ## Keys and pointer
 
@@ -12,7 +12,7 @@ on_mouse_move(window, [window](double x, double y) {
 }, "hand");
 ```
 
-Also `on_key_released(window, key, fn)`, `on_any_key(window, fn(IO::Keys))`, `on_mouse_pressed(window, IO::MouseButtons::Left, fn(x, y))`, `on_mouse_released`, `on_mouse_drag(window, button, fn, on_start, on_end, name)`, `on_scroll(window, fn(dx, dy))`, `cancel_event_handler(name)`. Callbacks run on the graphics thread, so they can touch graphics state directly; hand values to audio through node setters or typed controls. A modifier combination matches Shift, Ctrl, Alt and Super exactly (lock keys ignored). Pointer coordinates are window pixels from the top left; `normalize_coords` gives [-1, 1] with y up.
+Also `on_key_released(window, key, fn)`, `on_any_key(window, fn(IO::Keys))`, `on_mouse_pressed(window, IO::MouseButtons::Left, fn(x, y))`, `on_mouse_released`, `on_mouse_drag(window, button, fn, on_start, on_end, name)`, `on_scroll(window, fn(dx, dy))`, `cancel_event_handler(name)`. Callbacks run on the graphics thread, so they can touch graphics state directly; hand values to audio through node setters or typed controls. A bare key fires whatever modifiers are held; a modifier combination matches Shift, Ctrl, Alt and Super exactly (lock keys ignored). These handlers also fire on keys a camera preset or a focused Forma field is using. Pointer coordinates are window pixels from the top left; `normalize_coords` gives [-1, 1] with y up.
 
 ## MIDI, OSC, HID, serial, tablet
 
@@ -94,6 +94,7 @@ fabric->commit_every(1.0 / 60.0, Vruta::ProcessingToken::SAMPLE_ACCURATE);
 ```
 
   An `Expanse` is a region with enter and leave callbacks; an `Emitter` carries a function of its influence context, which can light the lit shaders or drive anything else. A `Nexus::Presence(query_radius, perception, influence, radiate)` affects what is near it: wired like an emitter, it calls `radiate(id, weight)` for each neighbour, with a weight that is 1 at its position and falls to 0 at its radius.
+- A wired entity can also be fired by input: `fabric->wire(entity).on(window, IO::Keys::K).finalise()`, and likewise mouse buttons, network sources and broadcast sources.
 - `save_state(tapestry, "data/state")` and `load_state(...)` keep a world between runs.
 
 The installed `Matrix-Mesh-Radiance.md` explains cameras, lights and meshes as numbers; read it before building a scene.

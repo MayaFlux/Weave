@@ -46,7 +46,7 @@ When the evidence disagrees, distinguish which version it describes and what it 
 
 Order of evidence, strongest first: the implementation (`.cpp` and inline definitions) for behaviour, limits, ownership and threading; the tests, which show contracts in use; the headers and their doxygen, for finding a type and what it is for; the guides, for why the system is shaped as it is (they can lag the code); the website, for philosophy and examples (check its compatibility label). If they disagree, the earlier one wins; say so to the person. Your memory of this library is likely absent or wrong: never invent a call, and if a name exists only in a newer release, say so and let the person choose whether to switch.
 
-The skill's own references were checked against MayaFlux 0.6.0. Where they mark something "development line", it is in the source after 0.6.0 and not in a 0.6.0 installation.
+The skill's own references were checked against MayaFlux 0.6.1. Where they mark something "development line", it is in the source after the 0.6 releases and not in any 0.6 installation.
 
 ## Read the project docs and website
 

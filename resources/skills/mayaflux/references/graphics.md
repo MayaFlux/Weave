@@ -1,6 +1,6 @@
 # Windows, geometry, images and shaders
 
-Read [essentials](api-essentials.md) first for creation, lifetime and threads. The installed guides `Matrix-Mesh-Radiance.md`, `Viewport.md`, `GPU-CPU-IO-Map.md` and `Portal-Text.md` go deeper. Facts here were read from MayaFlux 0.6.0.
+Read [essentials](api-essentials.md) first for creation, lifetime and threads. The installed guides `Matrix-Mesh-Radiance.md`, `Viewport.md`, `GPU-CPU-IO-Map.md` and `Portal-Text.md` go deeper. Facts here were read from MayaFlux 0.6.1.
 
 ## The render path
 
@@ -54,7 +54,7 @@ image->setup_rendering({ .target_window = window });
 
 - `vega.read_image()` with no path opens a dialog; `choose_image(options)` returns a `TextureBuffer` whose `get_pixel_data()` and `get_width()` give CPU pixels for analysis.
 - `TextureBuffer(w, h, ImageFormat, pixels)`: `set_pixel_data(data, size)` re-uploads; `set_gpu_texture(image)` swaps in a GPU image. Its fragment shader samples `texSampler` at set 0 binding 1; `additional_textures` take bindings 2, 3 and so on. Only TRIANGLE_STRIP topology.
-- Video: `auto [film, sound] = choose_video({ .target_width = 640, .target_height = 360 }); film->set_looping(true); auto frames = get_io_manager()->hook_video_container_to_buffer(film);` then `frames->setup_rendering({ .target_window = window })`. A video buffer removes itself at the end unless looping.
+- Video: `auto [film, sound] = choose_video({ .target_width = 640, .target_height = 360 }); if (!film) { return; } film->set_looping(true); auto frames = get_io_manager()->hook_video_container_to_buffer(film);` then `frames->setup_rendering({ .target_window = window })`. A video buffer removes itself at the end unless looping. On 0.6.0 a film longer than 32 frames does not loop this way: it plays once and stops.
 - Camera: `vega.read_camera()` (picker) `| Graphics`, then `get_associated_buffer` for the buffer to render.
 - Layered history of frames: `create_chimera`, see [below](#a-history-of-frames).
 - Text: `vega.GlyphGeometryNode(text)` for outlines as geometry; the `Portal::Text` press functions for text as an image (see `Portal-Text.md`).
@@ -113,10 +113,10 @@ store(builder.start());
 window->show();
 ```
 
-- Include `MayaFlux/Kakshya/Source/TextureCollection.hpp`. `ring_frames` is the number of layers. `ring_layers` is how much past is kept (360 frames is six seconds at 60); leave it zero for a collection that fills once, up to `max_bytes`, and then stops.
+- On 0.6.0 include `MayaFlux/Kakshya/Source/TextureCollection.hpp`. `ring_frames` is the number of layers. `ring_layers` is how much past is kept (360 frames is six seconds at 60); leave it zero for a collection that fills once, up to `max_bytes`, and then stops.
 - A layer reads at a `lag` in seconds behind the newest frame (a number or a `Kinesis::TimeMap`) or plays freely at a `speed`. `Chimera::cut` jumps it, `level` weights it, `params` passes four numbers to the shader.
 - A `Kriya::Course` is one traversal of a source in time: a speed, a range and an edge rule (`Once`, `Hold`, `Loop`, `PingPong`). It reads nothing itself: call `advance()` once a step and use the time it returns. Speed, range, seeks and `follow(other, offset)` can be written from any thread.
-- The shader reads a `sampler2DArray` at set 0 binding 1, a push block holding a buffer reference to the layer weights, then the layer count and mode, and the per-layer data at set 1 binding 0. Show the window after the builder has started.
+- The shader reads a `sampler2DArray` at set 0 binding 1, a push block holding a buffer reference to the layer weights, then the layer count and mode, and, only when `params(...)` or `layer_data()` was used before the first frame, the per-layer data at set 1 binding 0. Show the window after the builder has started.
 
 ## Image targets and multiple passes
 
@@ -130,6 +130,7 @@ window->show();
 - To use the library's GLSL headers (`include/lighting.glsl`, `include/noise.glsl`, `include/map_uvs.glsl`, ...), copy the needed files from `<prefix>/share/MayaFlux/src/shaders/include/` into `data/shaders/include/` and write `#include "include/noise.glsl"` with `#extension GL_GOOGLE_include_directive : enable`. The project's glslc already searches `data/shaders` and `data/shaders/include`. Do not edit the CMake for this. `--copy-shader-sources` copies every library shader, which then compile in the project and shadow the library's; it is not the way to get only the headers.
 - Vertex shaders receive set 0 binding 0 `uniform RenderTransformBlock { mat4 view; mat4 projection; mat4 geometry; }`. Point vertex inputs: location 0 position, 1 color, 2 size, 3 uv. Read the matching library shader in `share/MayaFlux/src/shaders/` before writing a replacement so inputs and bindings line up.
 - The renderer writes specialization constants 0 and 1 on every render pipeline, and the library's shaders and includes use ids up to 20. Start your own at 32.
+- A push constant block must fit the device's limit (256 bytes on Apple Silicon). 0.6.1 refuses a pipeline over it and logs why; 0.6.0 built it and the shader read garbage past the limit.
 - Shader edits are picked up by rebuilding; `hot_reload_shader()` on a processor reloads at run time.
 
 ## Saving what is drawn
@@ -142,4 +143,5 @@ window->show();
 
 - Blank window: the window was not shown, the buffer was not registered before `setup_rendering`, `target_window` was missing, the shader name lacked `.spv` or does not exist (check the log for "shader"), or the geometry is outside [-1, 1] with no view transform.
 - One translucent material makes a whole `MeshNetworkBuffer` draw transparent; split parts that need different treatment.
+- A shader file that is not found: 0.6.1 logs the name and every directory searched. 0.6.0 compiles the name itself as GLSL, so the log shows a `#version` or syntax error.
 - `TextureBuffer::set_sampler` before `setup_rendering` does nothing.

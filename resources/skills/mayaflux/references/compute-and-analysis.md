@@ -1,6 +1,6 @@
 # Computation, analysis, models and simulation
 
-Read [essentials](api-essentials.md) first. The installed guides `GPGPU-Guide.md`, `Granular-Guide.md`, `Vision.md`, `GPU-CPU-IO-Map.md` and `Relations.md` explain the design in depth. Facts here were read from MayaFlux 0.6.0. Analysis and model headers come from `#include "MayaFlux/WorkflowIncludes.hpp"`; fields, grids and volumes from `#include "MayaFlux/SimulationIncludes.hpp"` (both after `MayaFlux.hpp`).
+Read [essentials](api-essentials.md) first. The installed guides `GPGPU-Guide.md`, `Granular-Guide.md`, `Vision.md`, `GPU-CPU-IO-Map.md` and `Relations.md` explain the design in depth. Facts here were read from MayaFlux 0.6.1. Analysis and model headers come from `#include "MayaFlux/WorkflowIncludes.hpp"`; fields, grids and volumes from `#include "MayaFlux/SimulationIncludes.hpp"` (both after `MayaFlux.hpp`).
 
 ## Choose the layer
 
@@ -40,6 +40,14 @@ Each analyzer has aliases by input: `Standard...` takes `std::vector<Kakshya::Da
 
 `Kriya::Earshot` (`create_earshot(input_channel)`) listens to live input and hands spans to a handler or a model analyzer on a worker thread (`on_span(analyzer, handler, max_seconds)`).
 
+## Vision on film and camera
+
+- `create_vision_workflow()` runs analysis against frames. Keep it (`store`): destroying it stops every run.
+- `Kinesis::Vision::VisionQuery` switches work on by intent. `classify` and `embed` need their params set explicitly (`.classify = Kinesis::Vision::ClassifyParams {}`).
+- The optical flow colour picture is off unless asked: `.estimate_motion = Kinesis::Vision::EstimateMotionParams { .flow = { .visualize = true } }`. Soft, textureless footage can give an almost empty motion picture at the default `eigen_threshold` of 1e-3; try 1e-4.
+- Read depth and anomaly results from `analysis().depth` and `analysis().anomaly`; `result(intent)` returns nothing for them.
+- The installed `Vision.md` and the website's [vision programs](creative-projects.md#working-programs-from-the-website) show complete routes.
+
 ## Models and their weights
 
 | Asset id (Weave) | Used by | Default weights path |
@@ -68,7 +76,7 @@ processor->set_push_constant_data(MyPush { .time = 0.0F });
 
 - The processed buffer binds first as `input`, then `output`, then `buffer_N`; `bind_buffer(name, buffer)` with no declared binding takes the next free binding in set 1 as a storage buffer. Declare explicit bindings through `ShaderConfig` when the shader's layout differs.
 - Dispatch defaults to one thread per element over `workgroup_x`; `set_manual_dispatch(x, y, z)`, `set_workgroup_size`, `set_iteration_count(n)`.
-- Each run waits for the GPU by default (`set_deferred_submission(true)` to overlap). It runs on the graphics thread for graphics buffers. `AudioComputeProcessor` runs a kernel over audio blocks on the AUDIO_PARALLEL path.
+- Each run waits for the GPU by default (`set_deferred_submission(true)` to overlap). It runs on the graphics thread for graphics buffers. `AudioComputeProcessor` runs a kernel over audio blocks on the AUDIO_PARALLEL path. 0.6.1 buffers those blocks and starts output a few blocks late; 0.6.0 repeated or lost blocks between the graphics and audio threads.
 - `ShaderSpec::Assemble{}.tmpl(KernelTemplate::Stencil).ssbo("state_in", ...).pc("rate", ...).op(KernelOp::WeightedBlend).workgroup(16, 16).build()` writes a kernel from code.
 - `MF_FIELD(name, [](glm::vec3 p) { ... })` produces C++ and shader text from one lambda; bind it with `GpuFieldOperator::bind(FieldTarget::POSITION or COLOR, field)` and tune it with `set({ .params = glm::vec4(...) })`.
 - Reading GPU data back (`download_bound`, `download_from_gpu`, `VolumeGridBuffer::read_field`) waits for the GPU: do it on the graphics thread or a worker, sparingly.

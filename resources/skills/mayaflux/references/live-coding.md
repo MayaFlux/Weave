@@ -6,7 +6,7 @@ Read this when the person wants to change a running MayaFlux program, connect an
 
 Three things, and Weave does only the first:
 
-1. **Link `MayaFlux::MayaFluxHost`.** `Weave new <name> --with-lila` or `Weave manage <project> --with-lila` adds `target_link_libraries(${PROJECT_NAME} PRIVATE MayaFlux::MayaFluxHost)` to the project's CMake. On Windows the project copies every DLL it loads beside the executable, `MayaFluxHost.dll` and `Lila.dll` included. Reconfigure and rebuild after adding it.
+1. **Link `MayaFlux::MayaFluxHost`.** `Weave new <name> --with-lila` or `Weave manage <project> --with-lila` adds `target_link_libraries(${PROJECT_NAME} PRIVATE MayaFlux::MayaFluxHost)` to the project's CMake. On Windows it also copies `MayaFluxHost.dll` beside the executable. Reconfigure and rebuild after adding it.
 2. **Start a session from `compose()`.** Linking embeds the interpreter but starts nothing. Call `Host::start_session()` yourself.
 3. **Define `MAYAFLUX_LIVE` before the first MayaFlux include** in one translation unit, so objects made with `make_persistent_shared` and `store("key", obj)` are published to the live arena where evaluated code can find them.
 
@@ -86,7 +86,9 @@ In remote VS Code setups (SSH, containers, WSL) every address refers to the remo
 
 ## Release differences
 
-The MayaFlux development line after 0.6.0 reworked live code: the ORC runtime on every platform, live code on Linux and Windows, engine singletons (`ShaderFoundry`, `TextureLoom` and the writer registries among them) defined once so live code reaches the engine's own objects, static destructors of evaluated code run by `Host::stop_session(true)`, and `start_session` refusing to start when live code's headers disagree with the loaded library. The development line also rolls back a failed evaluation so later ones still link, returns the value of a trailing expression in the reply, and reports an exception thrown by live code as a failed evaluation. With 0.6.0, prefer the `MayaFlux::` API functions and objects you exposed yourself over calling `instance()` on engine singletons from evaluated code, restart the program if evaluations start failing to link after an error, and test the platform before promising live coding.
+The MayaFlux development line after the 0.6 releases reworked live code: the ORC runtime on every platform, live code on Linux and Windows, engine singletons (`ShaderFoundry`, `TextureLoom` and the writer registries among them) defined once so live code reaches the engine's own objects, static destructors of evaluated code run by `Host::stop_session(true)`, and `start_session` refusing to start when live code's headers disagree with the loaded library. The development line also rolls back a failed evaluation so later ones still link, returns the value of a trailing expression in the reply, and reports an exception thrown by live code as a failed evaluation. In 0.6.0, adding or removing a network while audio runs can crash; 0.6.1 fixes it.
+
+With a 0.6 release, prefer the `MayaFlux::` API functions and objects you exposed yourself over calling `instance()` on engine singletons from evaluated code, restart the program if evaluations start failing to link after an error, and test the platform before promising live coding.
 
 The MayaFlux repository's `tests/live/run_live.py` is a reference client in standard library Python: it starts a project with a TCP session, sends blocks, and reads the program's console for results. Identify the SDK with [project context](project-context.md).
 
@@ -96,5 +98,5 @@ The MayaFlux repository's `tests/live/run_live.py` is a reference client in stan
 | --- | --- |
 | Plugin cannot connect | The program is running, was built after `--with-lila`, calls `Host::start_session()`, and its log shows `start_session: running on ...`. Compare that path with the plugin's address. A second program may hold the default socket ("already in use"); `start_session` also refuses when a session is already running in the process. |
 | `live_cast` returns null | `MAYAFLUX_LIVE` was defined before the MayaFlux include, and the key matches what `store` used. |
-| Undefined symbol when evaluating | Live code can call only what the process exports. Reach the person's objects through `store` and `live_cast` rather than their free functions. The development line adds a `MAYAFLUX_LIVE_EXPORTS` CMake option (on by default) that exports executables linking MayaFluxHost; 0.6.0 does not have it. |
+| Undefined symbol when evaluating | Live code can call only what the process exports. Reach the person's objects through `store` and `live_cast` rather than their free functions. The development line adds a `MAYAFLUX_LIVE_EXPORTS` CMake option (on by default) that exports executables linking MayaFluxHost; the 0.6 releases do not have it. |
 | Code ran but nothing changed | The object evaluated against is a copy, or a new object was created and never routed. Print from the program or check the Lila output for the reply. |
